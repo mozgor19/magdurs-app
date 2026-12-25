@@ -22,6 +22,8 @@
 <button id="pasteLink">Davetle katıl</button>
 </section>
 <section id="club" hidden><button id="roomName"></button><span id="status" role="status"></span><button id="invite" hidden>Davet et ＋</button></section>
+<nav id="tabs" class="cloud" aria-label="Grup sayfaları" hidden><button id="tabPlay">Oyunlar</button><button id="tabStats">İstatistikler</button></nav>
+<div id="play">
 <section class="date"><button id="prev" aria-label="Önceki gün">‹</button><button id="day" aria-label="Bugüne dön"></button><button id="next" aria-label="Sonraki gün">›</button></section>
 <section class="heading"><h1 id="title">Günün oyunları</h1><a id="whatsapp" rel="noopener noreferrer" hidden>Skorumu WhatsApp’ta paylaş</a></section>
 <div id="progress"></div>
@@ -31,6 +33,13 @@
 <div class="scroll"><table><thead><tr><th>Oyuncu</th><th>Wordle TR</th><th>Wordle EN</th><th>Krillion</th><th>Nadidle</th></tr></thead><tbody id="rows"></tbody></table></div>
 <button id="share">Skorumu kopyala veya başka yerde paylaş</button>
 <p id="hint"></p>
+</div>
+<div id="stats" hidden>
+<h1>İstatistikler</h1>
+<div id="range"><button id="week">Bu hafta</button><button id="all">Genel</button></div>
+<p id="period"></p>
+<div id="boards"></div>
+</div>
 <details><summary>Telefona ekle ve oyna</summary>
 <p>iPhone’da Safari paylaşım menüsünden, Android’de tarayıcı menüsünden “Ana Ekrana Ekle”yi seç. Arkadaşının davetini kurduğun uygulamada aç veya Gruplar menüsüne yapıştır.</p>
 <p class="cloud" hidden>Ana ekrandaki Mağdurs’ta bir kez daha giriş yapman gerekir. Grupların hesabınla birlikte gelir.</p>

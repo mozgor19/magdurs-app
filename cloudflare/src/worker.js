@@ -127,6 +127,36 @@ async function processRequest(data,env,ip){
     SELECT ?,?,s.day,s.game,s.value,s.grid FROM scores s JOIN members m ON m.room=s.room AND m.id=s.member
     WHERE m.account=? AND m.revoked=0 AND m.room<>? AND s.day=?`,room,id,account,room,day)
   let extra={}
+  if(action==='stats'){
+    const me=await q(actor,...auth).first('id')
+    if(!me)return denied()
+    const today=istanbulDay(), date=new Date(today+'T00:00Z')
+    date.setUTCDate(date.getUTCDate()-(date.getUTCDay()+6)%7)
+    const monday=date.toISOString().slice(0,10), from=monday<firstDay(env)?firstDay(env):monday
+    // A day is won with the best value of that day. A missed Wordle (0) wins nothing and averages as 7 tries.
+    // Today's games the reader has not entered stay out, so the totals cannot give them away.
+    const [names,totals]=await env.DB.batch([
+      q('SELECT id,name FROM members WHERE room=? AND revoked=0 ORDER BY slug',room),
+      q(`WITH v AS (SELECT s.member,s.day,s.game,
+          CASE WHEN s.game>1 THEN s.value WHEN s.value>0 THEN -s.value END AS rank,
+          CASE WHEN s.game<2 AND s.value=0 THEN 7 ELSE s.value END AS amount
+        FROM scores s JOIN members m ON m.room=s.room AND m.id=s.member AND m.revoked=0
+        WHERE s.room=? AND s.day BETWEEN ? AND ? AND (s.day<? OR EXISTS
+          (SELECT 1 FROM scores own WHERE own.room=s.room AND own.member=? AND own.day=s.day AND own.game=s.game))),
+        b AS (SELECT *,MAX(rank) OVER (PARTITION BY day,game) AS best FROM v)
+        SELECT member,game,COUNT(*) AS played,COALESCE(SUM(rank=best),0) AS wins,AVG(amount) AS average,
+          SUM(day>=?) AS weekPlayed,COALESCE(SUM(day>=? AND rank=best),0) AS weekWins,AVG(CASE WHEN day>=? THEN amount END) AS weekAverage
+        FROM b GROUP BY member,game`,room,firstDay(env),today,today,me,monday,monday,monday)
+    ])
+    const none=()=>[0,1,2,3].map(()=>({wins:0,played:0,average:null}))
+    const list=new Map(names.results.map(m=>[m.id,{name:m.name,me:m.id===me,week:none(),all:none()}]))
+    for(const t of totals.results){
+      const p=list.get(t.member)
+      p.all[t.game]={wins:t.wins,played:t.played,average:t.average}
+      p.week[t.game]={wins:t.weekWins,played:t.weekPlayed,average:t.weekAverage}
+    }
+    return reply({from,since:firstDay(env),today,players:[...list.values()]})
+  }
   let entering=action==='create'||action==='join', account
   if(entering){
     account=await q('SELECT a.id,a.name FROM logins l JOIN accounts a ON a.id=l.account WHERE l.hash=?',auth[2]).first()

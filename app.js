@@ -338,7 +338,77 @@ function groups(){
   }
 }
 $('group').onclick=$('roomName').onclick=groups
-for(const e of document.querySelectorAll('.cloud'))e.hidden=!companion
+for(const e of document.querySelectorAll('p.cloud'))e.hidden=!companion
+
+// Statistics live on their own page inside the group. The phone's back button returns to the games.
+let statsOpen=false, stats=null, range='week'
+// A reload starts on the games, so the kept history entry must not claim otherwise.
+if(history.state?.stats)history.replaceState(null,'')
+function showStats(open){
+  statsOpen=open&&member
+  $('play').hidden=statsOpen
+  $('stats').hidden=!statsOpen
+  $('tabPlay').setAttribute('aria-pressed',!statsOpen)
+  $('tabStats').setAttribute('aria-pressed',statsOpen)
+  if(statsOpen)loadStats()
+}
+$('tabStats').onclick=()=>{if(!statsOpen){history.pushState({stats:true},'');showStats(true);scrollTo(0,0)}}
+$('tabPlay').onclick=()=>{if(statsOpen)history.back()}
+window.addEventListener('popstate',()=>showStats(!!history.state?.stats))
+$('week').onclick=()=>{range='week';drawStats()}
+$('all').onclick=()=>{range='all';drawStats()}
+async function loadStats(){
+  drawStats()
+  try{
+    const res=await fetch('/api',{method:'POST',signal:AbortSignal.timeout(10000),headers:{'Content-Type':'application/json'},body:JSON.stringify({room,token,day:today(),action:'stats'})})
+    const data=await res.json()
+    if(!res.ok)throw Error(data)
+    stats=data
+    drawStats()
+  }catch{if(!stats)$('period').textContent='İstatistikler yüklenemedi. Yenilemek için sekmeye tekrar gir.'}
+}
+// Most days won first, then the better average. Equal on both means a shared place.
+function ranking(rows,lowerIsBetter){
+  const side=r=>r.average===null?-Infinity:lowerIsBetter?-r.average:r.average
+  const sorted=rows.filter(r=>r.played).sort((a,b)=>b.wins-a.wins||side(b)-side(a)||a.name.localeCompare(b.name,'tr'))
+  const top=sorted[0]
+  return {sorted,first:top?.wins?sorted.filter(r=>r.wins===top.wins&&side(r)===side(top)):[]}
+}
+function drawStats(){
+  $('week').setAttribute('aria-pressed',range==='week')
+  $('all').setAttribute('aria-pressed',range==='all')
+  $('boards').replaceChildren()
+  if(!stats){$('period').textContent='Yükleniyor…';return}
+  const nice=d=>new Date(d+'T12:00Z').toLocaleDateString('tr-TR',{day:'numeric',month:'long',timeZone:'Europe/Istanbul'})
+  const from=range==='week'?stats.from:stats.since
+  $('period').textContent=from===stats.today?nice(from):nice(from)+' – '+nice(stats.today)
+  const add=(parent,tag,cls,text)=>{
+    const e=document.createElement(tag)
+    if(cls)e.className=cls
+    if(text!==undefined)e.textContent=text
+    parent.append(e)
+    return e
+  }
+  function board(name,rows,i){
+    const {sorted,first}=ranking(rows,i<2)
+    const box=add($('boards'),'section','board')
+    if(i!==undefined)box.dataset.game=i
+    add(box,'h2','',name)
+    add(box,'p','first','👑 '+(range==='week'?'Haftanın lideri: ':'Genel lider: ')+(first.map(r=>r.name).join(', ')||'—'))
+    if(!sorted.length){add(box,'p','','Henüz sonuç yok.');return}
+    for(const r of sorted){
+      const row=add(box,'div','rank'+(r.me?' self':''))
+      add(row,'strong','',r.name+(r.me?' (sen)':''))
+      add(row,'span','',r.wins+' birincilik')
+      if(i!==undefined)add(row,'span','','Ort. '+r.average.toLocaleString('tr-TR',{maximumFractionDigits:i<2?1:0})+(i<2?'':' m'))
+      add(row,'span','',r.played+(i===undefined?' oyun':' gün'))
+    }
+  }
+  const sum=(list,k)=>list.reduce((n,x)=>n+x[k],0)
+  board('Dört oyun toplamı',stats.players.map(p=>({name:p.name,me:p.me,wins:sum(p[range],'wins'),played:sum(p[range],'played'),average:null})))
+  games.forEach(([name],i)=>board(name,stats.players.map(p=>({name:p.name,me:p.me,...p[range][i]})),i))
+  add($('boards'),'p','','Lider, en çok gün birinci olandır. Oyunlarda eşitlik olursa ortalamaya bakılır. Bilinemeyen Wordle 7 deneme sayılır. Bugün skorunu girmediğin oyun, sen girene kadar hesaba katılmaz.')
+}
 
 function art(i){
   const stars='<path d="M23 22v18m-9-9h18M131 87v14m-7-7h14" stroke-width="3"/><circle cx="116" cy="16" r="3" fill="#222"/>'
@@ -357,6 +427,8 @@ function render(){
   $('quick').hidden=!me
   $('welcome').hidden=member||!ready
   $('club').hidden=!member
+  $('tabs').hidden=!companion||!member
+  if(statsOpen||!member)showStats(statsOpen)
   $('roomName').textContent=title
   $('invite').hidden=!admin
   $('intro').textContent=invitation?(companion?'Gruba davet edildin':'Gruba katıl'):route?'Bu grup özel':companion&&!signedIn?'Mağdurs’a giriş yap':'Kendi grubunu oluştur'

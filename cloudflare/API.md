@@ -16,6 +16,7 @@ Her istekte room ve token birbirinden farklı, güvenli rastgele üretilmiş 16 
 | cancel | Yönetici bekleyen daveti iptal eder. |
 | join | invite. Giriş gerekir, ad hesaptan gelir. Zaten üyeysen davet harcanmaz. Bağlantı biçimi https://alan.adı/#ROOM.INVITE. Oda kimliği tek başına yetmez. |
 | read | Varsayılan işlem. İsteğe bağlı wait önceki sürüm metnidir. |
+| stats | Üyelerin oyun başına bu hafta (pazartesiden beri) ve genel birincilik, oynama ve ortalama değerleri. Bugün kendi skorunu girmediğin oyun hesaba katılmaz. |
 | rename | name. Grup içinde etkin ad tekildir. Adlar en çok 24 karakter. |
 | save | Skor, hesabın etkin olduğu bütün gruplara yazılır. Düzeltme ve silme de hepsine işler. Gruba katılınca o günün skorları da gelir. game tamsayısı ve score metni. 0 Wordle TR, 1 Wordle EN için 1/6…6/6 veya X/6. 2 Krillion ve 3 Nadidle için 0 m…7000 m. Boş metin siler. İsteğe bağlı grid, oyunun paylaşım metnindeki emoji satırlarıdır. Wordle için deneme sayısı kadar 5 karelik satır, Krillion ve Nadidle için 7 emoji. Yalnız oyunun kendi emojileri kabul edilir. |
 | remove | Yönetici target alanındaki adlı üyeyi çıkarır. Açık davet kapanır. |

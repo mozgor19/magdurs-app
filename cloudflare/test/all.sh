@@ -22,6 +22,6 @@ one(){
  return $rc
 }
 port=8801; bad=0
-for t in ${@:-smoke poll scenario login shared}; do one $t $port & pids+=($!); port=$((port+1)); done
+for t in ${@:-smoke poll scenario login shared stats}; do one $t $port & pids+=($!); port=$((port+1)); done
 for p in "${pids[@]}"; do wait $p || bad=1; done
 rm -rf "$work"; exit $bad
