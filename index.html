@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#faf8f1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="icon" href="/icon-192.png">
+<title>Mağdurs • Günlük oyunlar</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header><nav><strong><span class="logo">••</span>Mağdurs</strong><button id="group">Gruplar</button><button id="profile">Başla</button></nav></header>
+<main>
+<section id="welcome" hidden>
+<h2 id="intro">Kendi grubunu oluştur</h2>
+<p id="info"></p>
+<button class="dark" id="setup">Grup oluştur</button>
+<button id="pasteLink">Davetle katıl</button>
+</section>
+<section id="club" hidden><button id="roomName"></button><span id="status" role="status"></span><button id="invite" hidden>Davet et ＋</button></section>
+<section class="date"><button id="prev" aria-label="Önceki gün">‹</button><button id="day" aria-label="Bugüne dön"></button><button id="next" aria-label="Sonraki gün">›</button></section>
+<section class="heading"><h1 id="title">Günün oyunları</h1><a id="whatsapp" rel="noopener noreferrer" hidden>Skorumu WhatsApp’ta paylaş</a></section>
+<div id="progress"></div>
+<section id="quickBar"><button id="quick" hidden>Sonucu yapıştır</button><span>Oyunlar otomatik okunmaz. Paylaşım metnini yapıştır veya elle gir.</span></section>
+<div id="cards"></div>
+<section class="heading"><h2>Grup tablosu</h2><button id="import">Sonuç içe aktar</button><button id="refresh">↻ Yenile</button></section>
+<div class="scroll"><table><thead><tr><th>Oyuncu</th><th>Wordle TR</th><th>Wordle EN</th><th>Krillion</th><th>Nadidle</th></tr></thead><tbody id="rows"></tbody></table></div>
+<button id="share">Skorumu kopyala veya başka yerde paylaş</button>
+<p id="hint"></p>
+<details><summary>Telefona ekle ve oyna</summary>
+<p>iPhone’da Safari paylaşım menüsünden, Android’de tarayıcı menüsünden “Ana Ekrana Ekle”yi seç. Arkadaşının davetini kurduğun uygulamada aç veya Gruplar menüsüne yapıştır.</p>
+<p class="cloud" hidden>Ana ekrandaki Mağdurs’ta bir kez daha giriş yapman gerekir. Grupların hesabınla birlikte gelir.</p>
+<p>Oyunu bitirince kendi paylaşım metnini kopyala. Sonuç ekle düğmesine dokunup metni yapıştır ve skoru kontrol et. Ortak kayıtlar için bağlantı gerekir.</p></details>
+</main>
+<dialog id="modal"><button id="close" aria-label="Kapat">×</button><div id="content"></div><p role="alert" id="error"></p></dialog>
+<div id="toast" role="status"></div>
+</body></html>

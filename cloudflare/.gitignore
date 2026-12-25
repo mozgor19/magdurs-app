@@ -1,0 +1,10 @@
+node_modules/
+.wrangler/
+.local/
+.dev.vars*
+.env*
+*.sqlite*
+*.db*
+dist/
+public/
+wrangler.production.jsonc

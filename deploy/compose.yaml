@@ -1,0 +1,39 @@
+name: magdurs
+services:
+  app:
+    build: .
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN gerekli}
+    volumes:
+      - groups:/data
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    tmpfs:
+      - /tmp
+    networks: [backend]
+  proxy:
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN gerekli}
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - proxy_config:/config
+    networks: [backend,edge]
+    depends_on: [app]
+networks:
+  backend:
+    internal: true
+  edge: {}
+volumes:
+  groups: {}
+  certificates: {}
+  proxy_config: {}
+

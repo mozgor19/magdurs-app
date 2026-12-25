@@ -1,0 +1,18 @@
+{
+  "name": "magdurs-cloudflare",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "assets": "node stage.mjs",
+    "local:migrate": "wrangler d1 migrations apply DB --local --persist-to .local/data",
+    "local:dev": "bash test/start-local.sh",
+    "test": "bash test/all.sh"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1",
+    "wrangler": "4.177.0"
+  }
+}

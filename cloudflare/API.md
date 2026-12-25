@@ -1,0 +1,35 @@
+# Mağdurs ortak API
+
+Web ve Flutter aynı HTTPS köküne POST /api gönderir. Content-Type application/json ve en fazla 8192 bayt gerekir. Web için aynı origin zorunlu. Flutter doğrudan bağlanır, yönlendirmeyi izlemez. Oturum çerezi kullanılmaz. Yanıtlar cache dışıdır.
+
+Her istekte room ve token birbirinden farklı, güvenli rastgele üretilmiş 16 baytlık küçük harfli hex değerlerdir. Giriş yapan tarayıcı bütün gruplarda tek token kullanır. Hesaptan önceki üyelerin her grup için ayrı token değeri çalışmaya devam eder. Sunucu yalnız HMAC özeti tutar. Token hiçbir davet, sorgu dizesi veya paylaşım metnine girmez. day İstanbul takviminde YYYY-MM-DD biçimindedir. En erken 2026-12-25 (yanıttaki since), en geç bugün.
+
+| action | Ek alanlar ve koşullar |
+|---|---|
+| register, login | name, password, isteğe bağlı links. room ve day gerekmez. password, şifreden tarayıcıda türetilen 64 haneli hex anahtardır (PBKDF2-SHA256, 600000 tur, tuz `magdurs:v1:` + küçük harfli ad). Şifrenin kendisi gönderilmez. links, hesaptan önce katılınan grupların room ve token çiftleridir, hesaba bağlanır. |
+| account | Hesabın adını ve gruplarını döner. |
+| signout | Bu tarayıcının girişini kapatır. |
+| password | current ve password. Şifreyi değiştirir, diğer cihazların girişini kapatır. |
+| reset | name ve password. Yalnız admins tablosundaki hesaplar başkasına geçici şifre verebilir. |
+| create | title. Giriş gerekir. Yeni room ile çağır. |
+| invite | Yönetici için 24 saatlik 48 haneli hex invite döner. Önceki davet kapanır. |
+| cancel | Yönetici bekleyen daveti iptal eder. |
+| join | invite. Giriş gerekir, ad hesaptan gelir. Zaten üyeysen davet harcanmaz. Bağlantı biçimi https://alan.adı/#ROOM.INVITE. Oda kimliği tek başına yetmez. |
+| read | Varsayılan işlem. İsteğe bağlı wait önceki sürüm metnidir. |
+| rename | name. Grup içinde etkin ad tekildir. Adlar en çok 24 karakter. |
+| save | game tamsayısı ve score metni. 0 Wordle TR, 1 Wordle EN için 1/6…6/6 veya X/6. 2 Krillion ve 3 Nadidle için 0 m…7000 m. Boş metin siler. İsteğe bağlı grid, oyunun paylaşım metnindeki emoji satırlarıdır. Wordle için deneme sayısı kadar 5 karelik satır, Krillion ve Nadidle için 7 emoji. Yalnız oyunun kendi emojileri kabul edilir. |
+| remove | Yönetici target alanındaki adlı üyeyi çıkarır. Açık davet kapanır. |
+| logout | Yönetici dışındaki üyenin erişimini iptal eder. signedOut true döner. |
+| rotate | Yalnız hesapsız eski üyeler için. Yeni rastgele nextToken ile eski anahtarı iptal eder. rotated true döner. |
+
+Olağan başarılı yanıt örneği
+
+```json
+{"title":"Deneme","version":"örnek","admin":true,"poll":true,"players":[{"me":true,"name":"Ada","scores":["4/6","","",""],"grids":["","","",""]}]}
+```
+
+version opak bir metindir. Tarih ya da grup değişince wait gönderilmez. Değişiklik yoksa unchanged ve poll true ile version döner. Aktif sekmede kısa sorgular 8 saniyeden 120 saniyeye seyrekleşir, beş dakika boşta durur. Flutter arka planda ve oyun sırasında da durur. D1 tetikleyicileri sürümü kalıcı artırır. Aynı skor tekrarı sürümü değiştirmez.
+
+Kişinin skor girmediği oyunda diğer üyelerin değerleri SQL sorgusunda filtrelenir. Bu, yanlışlıkla sonuç görmeyi önler. Skorlar oyuncunun beyanıdır. Oyun cevabı, tahminler ve ham pano içeriği API'ye gönderilmez. İptal erişimi keser, geçmiş satırları silmez. Üyelik hesaba bağlıdır, aynı hesapla girilen her cihazda açılır. Unutulan şifreyi yalnız site yöneticisi sıfırlar.
+
+Hatalar JSON metnidir. 400 girdi, 401 giriş gerekli veya hatalı, 403 erişim, 405 yöntem, 409 ad veya oda çakışması, 429 günlük deneme sınırı, 503 yapılandırma ya da işlem hatası. Yanıtı kaybolan yazmada yeniden okumayla durumu denetle.

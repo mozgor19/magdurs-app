@@ -1,0 +1,17 @@
+import {readFile,writeFile,mkdir,readdir} from 'node:fs/promises'
+const files=['index.html','app.js','style.css','sw.js','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png']
+await mkdir('public',{recursive:true})
+for(const name of await readdir('public'))if(![...files,'_headers'].includes(name))throw Error('Unexpected public file: '+name)
+for(const name of files){
+ let data=await readFile('../'+name)
+ if(name==='index.html')data=data.toString().replace('<head>','<head><meta name="companion" content="true">').replace('Telefona ekle ve oyna','Web sürümünü kullan').replace('Oyunu bitirince','Wordle TR bu sayfada, diğer oyunlar kendi sitelerinde açılır. Dönüşte sonucu kendin yapıştır. Skor otomatik okunmaz. Oyunu bitirince')
+ await writeFile('public/'+name,data)
+}
+await writeFile('public/_headers',`/*
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Content-Security-Policy: default-src 'self'; frame-src https://wordleturkce.bundle.app; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'
+/sw.js
+  Cache-Control: no-cache
+`)

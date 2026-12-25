@@ -1,0 +1,10 @@
+*
+!app.js
+!index.html
+!style.css
+!sw.js
+!manifest.webmanifest
+!icon-*.png
+!server.py
+!production.py
+!requirements.txt

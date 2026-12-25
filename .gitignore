@@ -1,0 +1,23 @@
+*.db*
+__pycache__/
+
+web-test-*/
+
+.lan-demo/
+.web-work/
+release/
+
+# Local credentials, databases and build files
+.env
+.env.*
+.dev.vars*
+*.sqlite*
+*.log
+*.pem
+*.key
+*.p12
+*.mobileprovision
+node_modules/
+.venv/
+.DS_Store
+mobile/android/.kotlin/

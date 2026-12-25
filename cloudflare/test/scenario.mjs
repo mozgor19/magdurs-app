@@ -1,0 +1,172 @@
+import {chromium} from 'playwright'
+import assert from 'node:assert/strict'
+import {writeFileSync} from 'node:fs'
+const base=process.env.BASE||'http://127.0.0.1:8787'
+const b=await chromium.launch()
+ const errors=[]
+ const day='2026-01-01'
+ try{
+ async function device(mobile){
+  const p=await b.newPage({viewport:mobile?{width:375,height:812}:{width:1280,height:850},isMobile:mobile,hasTouch:mobile,timezoneId:'Europe/Istanbul'})
+  await p.clock.install({time:new Date(day+'T20:54:00Z')})
+  p.setDefaultTimeout(22000)
+  p.on('pageerror',e=>errors.push(e.message))
+  await p.context().route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort())
+  await p.addInitScript(()=>{window.sent=[];Object.defineProperty(navigator,'share',{value:async({text})=>window.sent.push(text)})})
+  return p
+ }
+ const a=await device(true),c=await device(false)
+ async function enroll(p,name){
+  await p.click('#pasteLink');await p.fill('#user',name);await p.fill('#pass','deneme123')
+  await p.click('form button.dark')
+  await p.waitForSelector('#profile:text-is("'+name+'")')
+  await p.click('#setup')
+  if(name==='Ada')await p.click('form button.dark')
+  await p.waitForSelector('#club:visible')
+  await p.waitForSelector('#modal',{state:'hidden'})
+ }
+ async function score(p,i,v,paste=false){
+  await p.locator('article button:last-child').nth(i).click()
+  if(paste)await p.fill('#paste',v)
+  else if(i<2)await p.selectOption('#score',v)
+  else await p.fill('#score',v)
+  await p.click('form button.dark')
+  await p.waitForSelector('#modal',{state:'hidden'})
+ }
+ async function api(p,changes){
+  return p.evaluate(async ({changes,day})=>{
+    const room=location.hash.slice(1,33)
+    const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({room,token:localStorage.login||localStorage[room],day,...changes})})
+    return [res.status,await res.json()]
+  },{changes,day})
+ }
+ await a.goto(base)
+ await enroll(a,'Ada')
+ const roomUrl=a.url(), room=roomUrl.split('#')[1]
+ await a.evaluate(()=>navigator.serviceWorker.ready.then(()=>true))
+ assert.equal((await a.request.get(base+'/manifest.webmanifest')).status(),200)
+ await a.reload()
+ await a.waitForSelector('#club:visible')
+ assert.equal(await a.evaluate(()=>!!navigator.serviceWorker.controller),true)
+ await c.goto(roomUrl)
+ await c.waitForSelector('#intro:text-is("Bu grup özel")')
+ assert.equal((await api(c,{action:'save',game:0,score:'1/6'}))[0],403)
+ 
+ assert.equal(await a.isDisabled('#prev'),true)
+ assert.equal((await api(a,{day:'2025-12-31'}))[0],400)
+ await a.click('#invite');await a.click('#issue')
+ const invite=await a.inputValue('#message')
+ await a.click('#close')
+ await c.goto(invite)
+ await c.waitForSelector('#intro:text-is("Gruba davet edildin")')
+ await enroll(c,'Bora')
+ assert.equal(c.url(),roomUrl)
+ assert.equal((await api(c,{action:'invite'}))[0],403)
+ assert.equal((await api(c,{action:'join',invite:invite.split('.').at(-1),token:'f'.repeat(32)}))[0],401)
+ await a.waitForSelector('tbody td:text-is("Bora")')
+ console.log('OK membership, group authorization, one-use link, PWA')
+ await score(c,0,'Wordle Türkçe 123 5/6\n🟩',true)
+ await score(c,2,'Krillion #52 600m',true)
+ assert(!(await a.innerText('#rows')).includes('600 m'))
+ const hidden=(await api(a,{}))[1].players.find(x=>!x.me)
+ assert.deepEqual(hidden.scores,['','','',''])
+ await score(a,0,'4/6')
+ await a.waitForSelector('tbody td:text-is("5/6")')
+ await score(c,0,'3/6')
+ await a.waitForSelector('tbody td:text-is("3/6")')
+ const message=async p=>new URL(await p.getAttribute('#whatsapp','href')).searchParams.get('text')
+ assert.equal(await message(a),'Mağdurs • 2026-01-01\nAda\n\nWordle TR  4/6\nWordle EN  —\nKrillion  —\nNadidle  —')
+ if(process.env.SHOTS){await a.waitForTimeout(150);await a.screenshot({path:process.env.SHOTS+'/20-whatsapp.png'})}
+ assert.equal(await a.locator('#rows tr').count(),2)
+ assert(!(await a.innerText('#rows')).includes('600 m'))
+ await score(a,2,'Krillion 500 m',true)
+ await a.waitForSelector('tbody td:text-is("600 m")')
+ assert.equal(await a.evaluate(()=>document.body.scrollWidth),375)
+ assert.equal(await c.evaluate(()=>document.body.scrollWidth),1280)
+ // Krillion's real share text, in either box and in the quick paste, plus plain points.
+ const real='Krillion #100 🦐\n260\n\n🐟🦑🏮⬛🦑🤡🫧'
+ await c.context().grantPermissions(['clipboard-read','clipboard-write'])
+ const pasteInto=async(p,sel,text)=>{await p.evaluate(t=>navigator.clipboard.writeText(t),text);await p.focus(sel);await p.keyboard.press('Control+V')}
+ await c.locator('article button:last-child').nth(2).click()
+ for(const box of ['#paste','#score']){
+  await c.fill('#paste','');await c.fill('#score','');await pasteInto(c,box,real);assert.equal(await c.inputValue('#score'),'2600 m')
+ }
+ await c.fill('#score','');await c.click('#fromClipboard');await c.waitForFunction(()=>document.getElementById('score').value==='2600 m')
+ await c.fill('#score',real.replaceAll('\n',' '));await c.click('form button.dark');await c.waitForSelector('#modal',{state:'hidden'})
+ await c.waitForSelector('article:nth-child(3) b:text-is("2600 m")')
+ for(const [text,out] of [['412','4120 m'],['0','0 m'],['600 m','600 m']])await (async()=>{
+  await c.locator('article button:last-child').nth(2).click();await c.fill('#score',text);await c.click('form button.dark')
+  await c.waitForSelector('#modal',{state:'hidden'});await c.waitForSelector('article:nth-child(3) b:text-is("'+out+'")')
+ })()
+ await c.locator('article button:last-child').nth(2).click();await c.fill('#score','701');await c.click('form button.dark');await c.waitForSelector('#error:has-text("en fazla 700")');await c.click('#close')
+ await c.evaluate(t=>review(t),real+'\n\nhttps://krillion.io');assert.equal(await c.inputValue('#suggestion'),'2600 m');await c.click('#close')
+ // Real texts of every game, built the way the games' own code builds them.
+ const tr='Wordle Türkçe 1234 4/6\n\n⬛🟨⬛⬛🟩\n🟩🟩🟩🟩🟩\n\nhttps://wordleturkce.bundle.app/?force_refresh=3'
+ const en='Wordle 1,643 X/6*\n\n⬛🟨⬛⬛🟩\n⬛🟨⬛⬛🟩'
+ const nad='Nadidle #7 · 440 puan · 4.400 m\n🟦🟪🟪🟦🟪🟪🟥\nBen 4.400 metreye daldım, bugün dalanların %91’inden derine. Sen daha derine inebilir misin?\nhttps://fevkaladle.com/nadidle/k/7-440-91-mnnknns?s=wa'
+ for(const [text,game,value] of [[tr,'0','4/6'],[tr.normalize('NFD').replaceAll('\n','\r\n'),'0','4/6'],[en,'1','X/6'],[real,'2','2600 m'],[nad,'3','4400 m']]){
+  await c.evaluate(t=>review(t),text)
+  assert.deepEqual([await c.inputValue('#which'),await c.inputValue('#suggestion')],[game,value]);await c.click('#close')
+ }
+ // Wrong box: the right game opens. Unreadable text is quoted back.
+ await c.locator('article button:last-child').nth(0).click();await pasteInto(c,'#paste',real)
+ assert.deepEqual([await c.inputValue('#which'),await c.inputValue('#suggestion')],['2','2600 m']);await c.click('#close')
+ await c.locator('article button:last-child').nth(0).click();await c.fill('#paste',tr);assert.equal(await c.inputValue('#score'),'4/6')
+ await c.fill('#paste','merhaba nasılsın');await c.waitForSelector('#error:has-text("“merhaba nasılsın”")');await c.click('#close')
+ await c.locator('article button:last-child').nth(3).click();await pasteInto(c,'#score',nad);assert.equal(await c.inputValue('#score'),'4400')
+ await c.fill('#score','345');await c.click('form button.dark');await c.waitForSelector('#error:has-text("3450 yaz")');await c.click('#close')
+ await a.locator('article button:last-child').nth(3).click()
+ assert.equal(await a.locator('#paste,#fromClipboard').count(),0)
+ if(process.env.SHOTS){await a.waitForTimeout(150);await a.screenshot({path:process.env.SHOTS+'/21-nadidle.png'})}
+ await a.fill('#score','9999');await a.click('form button.dark');await a.waitForSelector('#error:has-text("Geçerli")')
+ await a.fill('#score','350');await a.click('form button.dark');await a.waitForSelector('#modal',{state:'hidden'})
+ await a.waitForSelector('article:nth-child(4) b:text-is("350 m")')
+ await a.locator('article button:last-child').nth(3).click();assert.equal(await a.inputValue('#score'),'350');await a.click('#close')
+ // Emoji rows: saved with the pasted score, shown in the table and the message, locked for friends, dropped when edited by hand.
+ const made='Wordle Türkçe 1 3/6\n\n⬛🟨⬛⬛⬛\n🟨🟩⬛🟩⬛\n🟩🟩🟩🟩🟩\n\nhttps://wordleturkce.bundle.app/?force_refresh=3'
+ const wide='⬛🟨⬛⬛⬛\n🟨🟩⬛🟩⬛\n🟩🟩🟩🟩🟩'
+ const putGame=async(p,i,sel,text)=>{await p.locator('article button:last-child').nth(i).click();await pasteInto(p,sel,text);await p.waitForFunction(()=>document.querySelector('#content .grid').textContent);await p.click('form button.dark');await p.waitForSelector('#modal',{state:'hidden'})}
+ await putGame(c,0,'#paste',made);await putGame(c,2,'#score',real);await putGame(c,3,'#score',nad)
+ const cell=(p,row,col)=>p.locator('#rows tr').nth(row).locator('td').nth(col).locator('.grid')
+ assert.equal(await cell(c,0,1).textContent(),wide)
+ assert.equal(await cell(c,0,3).textContent(),'🐟🦑🏮⬛🦑🤡🫧');assert.equal(await cell(c,0,4).textContent(),'🟦🟪🟪🟦🟪🟪🟥')
+ await a.waitForFunction(()=>document.querySelectorAll('#rows .grid').length===3)
+ assert.equal(await cell(a,1,1).textContent(),wide)
+ const text=await message(c)
+ assert.equal(text,'Mağdurs • 2026-01-01\nBora\n\nWordle TR  3/6\n'+wide+'\n\nWordle EN  —\nKrillion  2600 m\n🐟🦑🏮⬛🦑🤡🫧\n\nNadidle  4400 m\n🟦🟪🟪🟦🟪🟪🟥')
+ assert.deepEqual(await a.evaluate(t=>decodeGroup(t).scores,text),['3/6','','2600 m','4400 m'])
+ await api(c,{action:'save',game:1,score:'2/6',grid:'⬛🟨⬛⬛⬛\n🟩🟩🟩🟩🟩'})
+ const locked=(await api(a,{}))[1].players.find(x=>!x.me);assert.equal(locked.scores[1],'');assert.equal(locked.grids[1],'')
+ for(const grid of ['cevap','⬛🟨⬛⬛⬛','⬛🟨⬛⬛⬛\nKALEM',5])assert.equal((await api(c,{action:'save',game:1,score:'2/6',grid}))[0],400)
+ await api(c,{action:'save',game:1,score:''})
+ assert(await a.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ if(process.env.SHOTS){
+  await a.waitForTimeout(3000)
+  await a.locator('#rows').scrollIntoViewIfNeeded();await a.screenshot({path:process.env.SHOTS+'/1-telefon.png',fullPage:true})
+  await c.locator('article button:last-child').nth(0).click();await c.waitForTimeout(150);await c.screenshot({path:process.env.SHOTS+'/2-duzenle.png'});await c.click('#close')
+  await c.locator('.scroll').screenshot({path:process.env.SHOTS+'/3-masaustu.png'})
+ }
+ await score(c,0,'4/6');assert.equal(await cell(c,0,1).count(),0)
+ await a.click('#share');assert.deepEqual(await a.evaluate(()=>sent),[])
+ await a.click('#send')
+ assert.deepEqual(await a.evaluate(()=>sent),['Mağdurs • 2026-01-01\nAda\n\nWordle TR  4/6\nWordle EN  —\nKrillion  500 m\nNadidle  350 m'])
+ await a.click('#close')
+
+ assert.equal(await a.locator('article a').count(),3)
+ await a.locator('article:first-child button.dark').click()
+ assert.equal(await a.locator('iframe').getAttribute('src'),'https://wordleturkce.bundle.app/')
+ assert.equal(await a.locator('#modal a').getAttribute('href'),'https://wordleturkce.bundle.app/')
+ await a.click('#close')
+ await a.clock.fastForward('07:00')
+ await a.waitForSelector('#day:text-is("2 Ocak 2026")')
+ await a.waitForSelector('#progress:has-text("0 / 4")')
+ await a.waitForSelector('#whatsapp',{state:'hidden'})
+ assert.equal(await a.isDisabled('#prev'),false);await a.click('#prev');await a.waitForSelector('#day:text-is("1 Ocak 2026")');await a.waitForSelector('#prev:disabled')
+ assert.deepEqual(errors,[])
+ console.log('OK scores, spoiler, edit, preview and simulated share, Istanbul rollover')
+ if(process.env.AVD_TEST){
+   await a.click('#invite');await a.click('#issue')
+   writeFileSync('.local/avd.url',(await a.inputValue('#message')).replace('127.0.0.1','10.0.2.2'),{mode:0o600})
+ }
+ }finally{await b.close()}
