@@ -142,6 +142,12 @@ const b=await chromium.launch()
  for(const grid of ['cevap','⬛🟨⬛⬛⬛','⬛🟨⬛⬛⬛\nKALEM',5])assert.equal((await api(c,{action:'save',game:1,score:'2/6',grid}))[0],400)
  await api(c,{action:'save',game:1,score:''})
  assert(await a.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ // Ada 4/6, 500 m and 350 m against Bora 3/6, 2600 m and 4400 m. Wordle EN is not played by Ada.
+ const lead=(p,i)=>p.locator('article .leader').nth(i).textContent()
+ assert.deepEqual(await Promise.all([0,1,2,3].map(i=>lead(a,i))),['👑 Lider: Bora','👑 Lider: 🔒','👑 Lider: Bora','👑 Lider: Bora'])
+ assert.deepEqual(await a.evaluate(()=>{const p=(name,...scores)=>({name,scores});return [
+  leaders(0,[p('A','4/6'),p('B','2/6'),p('C','X/6'),p('D','2/6'),p('E','')]),leaders(0,[p('A','X/6'),p('B','')]),
+  leaders(2,[p('A','','','0 m'),p('B','','','')]),leaders(2,[p('A','','','900 m'),p('B','','','2600 m')])]}),[['B','D'],[],['A'],['B']])
  if(process.env.SHOTS){
   await a.waitForTimeout(3000)
   await a.locator('#rows').scrollIntoViewIfNeeded();await a.screenshot({path:process.env.SHOTS+'/1-telefon.png',fullPage:true})

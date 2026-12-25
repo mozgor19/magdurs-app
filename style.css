@@ -162,3 +162,6 @@ pre.grid{font:11px/1.25 "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",
 pre.grid:empty{display:none}
 td{vertical-align:top}
 @media(max-width:760px){tbody td pre.grid{font-size:min(9px,2.3vw)}}
+article .leader{margin:0 0 8px;font-size:13px;font-weight:700;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+article .leader:empty{display:none}
+@media(max-width:760px){article .leader{font-size:12px;margin-bottom:6px}}

@@ -347,6 +347,12 @@ function art(i){
   '<g transform="rotate(-12 75 65)"><path d="M62 48V24h22v10H73v14M45 61 20 46v40l25-13" fill="#ff865d"/><rect x="33" y="41" width="100" height="55" rx="28" fill="#ffce51"/><circle cx="98" cy="68" r="21" fill="#fff"/><circle cx="98" cy="68" r="14" fill="#55b9ef"/><path d="m93 66 5-5" stroke="white"/><path d="M48 63h12m-12 9h12"/></g><circle cx="134" cy="31" r="6" fill="white"/>':
   '<path fill="#ff8b84" d="M38 66Q32 20 75 20T112 66Q126 82 135 67Q143 90 115 91Q124 113 99 101L87 90Q76 121 64 92Q33 119 37 90Q9 93 15 70Q28 82 38 66Z"/><path d="M57 50v9m34-9v9" stroke-width="6"/><path d="M67 63q7 10 14 0"/><path d="M51 40q5-8 16-9" stroke="#ffe9d4" stroke-width="5"/>'}</svg>`
 }
+// Fewest tries in Wordle, deepest dive in the others. A missed Wordle never leads. Ties share the lead.
+function leaders(i,everyone){
+  const rank=v=>!v||v==='X/6'?null:i<2?-Number(v[0]):parseInt(v,10)
+  const ranks=everyone.map(p=>rank(p.scores[i])), best=Math.max(...ranks.filter(n=>n!==null))
+  return everyone.filter((p,n)=>ranks[n]===best).map(p=>p.name)
+}
 function render(){
   $('quick').hidden=!me
   $('welcome').hidden=member||!ready
@@ -372,6 +378,7 @@ function render(){
   const count=me?.scores.filter(Boolean).length||0
   $('progress').innerHTML='<span>'+[0,1,2,3].map(i=>'<i class="'+(i<count?'done':'')+'"></i>').join('')+'</span>'+count+' / 4 sonuç kaydedildi'
   $('cards').replaceChildren()
+  const local=me?friends(day).filter(f=>!players.some(p=>keyName(p.name)===keyName(f.name))):[]
   games.forEach(([name,url,lang],i)=>{
     const card=document.createElement('article')
     const score=me?.scores[i]
@@ -379,8 +386,12 @@ function render(){
     const target=standalone?'':' target="_blank"'
     // Only Wordle TR allows being shown inside another page.
     const open=i===0?'<button class="dark">Oyna</button>':'<a'+target+' rel="noopener noreferrer" href="'+url+'">Oyna ↗</a>'
-    card.innerHTML=art(i)+'<small>'+lang+'</small><h2>'+name+'</h2><b></b><div>'+(day===today()?open:'')+'<button>'+(score?'Düzenle':'＋ Sonuç ekle')+'</button></div>'
+    card.innerHTML=art(i)+'<small>'+lang+'</small><h2>'+name+'</h2><b></b><p class="leader"></p><div>'+(day===today()?open:'')+'<button>'+(score?'Düzenle':'＋ Sonuç ekle')+'</button></div>'
     card.querySelector('b').textContent=score||''
+    // Without your own score the leader would give the others' results away.
+    const names=score?leaders(i,[...players,...local]):[]
+    card.querySelector('.leader').textContent=!member?'':!score?'👑 Lider: 🔒':names.length?'👑 Lider: '+names.join(', '):'👑 Lider: —'
+    card.querySelector('.leader').title=names.join(', ')
     if(day===today()){
       if(i===0) card.querySelector('button').onclick=play
       else card.querySelector('a').onclick=()=>{
@@ -393,7 +404,6 @@ function render(){
   })
   $('rows').replaceChildren()
   const list=players.length?players:[{name:'Sen',scores:['','','','']}]
-  const local=me?friends(day).filter(f=>!players.some(p=>keyName(p.name)===keyName(f.name))):[]
   for(const p of [...list,...local]){
     const row=$('rows').insertRow()
     if(p.me)row.className='self'
