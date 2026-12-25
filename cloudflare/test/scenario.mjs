@@ -75,6 +75,7 @@ const b=await chromium.launch()
  await a.waitForSelector('tbody td:text-is("5/6")')
  await score(c,0,'3/6')
  await a.waitForSelector('tbody td:text-is("3/6")')
+ assert.match(await a.getAttribute('#whatsapp','href'),/^https:\/\/api\.whatsapp\.com\/send\?text=/)
  const message=async p=>new URL(await p.getAttribute('#whatsapp','href')).searchParams.get('text')
  assert.equal(await message(a),'Mağdurs • 2026-01-01\nAda\n\nWordle TR  4/6\nWordle EN  —\nKrillion  —\nNadidle  —')
  if(process.env.SHOTS){await a.waitForTimeout(150);await a.screenshot({path:process.env.SHOTS+'/20-whatsapp.png'})}

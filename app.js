@@ -27,6 +27,7 @@ function handleIncoming(){
 // Taken from the games' own share code: "Wordle Türkçe 1234 4/6", "Wordle 1,643 4/6*", "Krillion #163 🦐", "Nadidle #7 · 440 puan · 4.400 m".
 const labels=[/wordle[\s-]*(?:tr\b|türkçe|turkce)|wordleturkce\.bundle/i,/wordle[\s-]*en\b|nytimes\.com|wordle\s+[\d.,]+\s+[1-6X]\s*\/\s*6/i,/\bkrillion\b/i,/\bnadidle\b/i]
 const gamesIn=text=>labels.map((re,i)=>re.test(text.normalize('NFC'))?i:-1).filter(i=>i>=0)
+const savedNote=()=>signedIn&&known().length>1?'Sonuç bütün gruplarına kaydedildi.':'Sonuç kaydedildi.'
 function unread(text){
   const seen=text.trim().replace(/\s+/g,' ')
   return seen?'Bu metinde skor bulamadım: “'+seen.slice(0,60)+(seen.length>60?'…':'')+'”. Skoru elle girebilirsin.':'Panoda metin yok. Oyunda önce sonucu kopyala.'
@@ -76,7 +77,7 @@ function review(raw){
     const i=select.value
     if(i!==''&&candidates[i]&&await sync({game:Number(i),score:candidates[i],grid:rows[i]})){
       $('modal').close()
-      notice('Sonuç kaydedildi.')
+      notice(savedNote())
     }
   }
 }
@@ -410,7 +411,8 @@ function render(){
   }
   // Only this player's own scores, never a friend's.
   $('whatsapp').hidden=!me?.scores.some(Boolean)
-  if(me)$('whatsapp').href='https://wa.me/?text='+encodeURIComponent(ownMessage())
+  // Not wa.me: its redirect turns every emoji into U+FFFD.
+  if(me)$('whatsapp').href='https://api.whatsapp.com/send?text='+encodeURIComponent(ownMessage())
   if(!(navigator.standalone===true||matchMedia('(display-mode: standalone)').matches))$('whatsapp').target='_blank'
   $('hint').textContent='🔒 Kendi sonucunu girince arkadaşlarının skoru açılır. İçe aktarılanlar yalnızca bu tarayıcıda tutulur.'
 }
@@ -617,7 +619,7 @@ function edit(i,pending=''){
     const value=cleanScore(i,score)
     if(await sync({game:i,score:value,grid:value===gridScore?grid:''})){
       $('modal').close()
-      notice(score?'Sonuç kaydedildi':'Sonuç silindi')
+      notice(score?savedNote():signedIn&&known().length>1?'Sonuç bütün gruplarından silindi.':'Sonuç silindi')
     }
   }
   $('content').querySelector('form').onsubmit=e=>{

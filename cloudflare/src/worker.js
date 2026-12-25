@@ -118,6 +118,14 @@ async function processRequest(data,env,ip){
   const actor='SELECT id FROM members WHERE room=? AND revoked=0 AND (session=? OR account=(SELECT account FROM logins WHERE hash=?))'
   const owner='SELECT owner FROM rooms WHERE id=?'
   const auth=[room,session,await sign('login:'+token)]
+  // The sender's place in this group plus, with an account, in all their other groups.
+  const everywhere=`SELECT room,id FROM members WHERE revoked=0 AND ((room=? AND id=(${actor}))
+    OR account=(SELECT account FROM members WHERE room=? AND id=(${actor})))`
+  const everywhereArgs=[room,...auth,room,...auth]
+  // The day's results follow the player into a new group.
+  const carry=(id,account)=>q(`INSERT OR IGNORE INTO scores(room,member,day,game,value,grid)
+    SELECT ?,?,s.day,s.game,s.value,s.grid FROM scores s JOIN members m ON m.room=s.room AND m.id=s.member
+    WHERE m.account=? AND m.revoked=0 AND m.room<>? AND s.day=?`,room,id,account,room,day)
   let extra={}
   let entering=action==='create'||action==='join', account
   if(entering){
@@ -138,7 +146,8 @@ async function processRequest(data,env,ip){
         q('DELETE FROM group_limits WHERE day<?',today),
         quota,
         q('INSERT INTO rooms(id,title,owner) VALUES(?,?,?)',room,nameOf(data.title),id),
-        q('INSERT INTO members(room,id,session,name,slug,account) VALUES(?,?,?,?,?,?)',room,id,random(32),name,slug,account.id)
+        q('INSERT INTO members(room,id,session,name,slug,account) VALUES(?,?,?,?,?,?)',room,id,random(32),name,slug,account.id),
+        carry(id,account.id)
       ])
     }else if(action==='join'){
       requireInput(typeof data.invite==='string'&&/^[0-9a-f]{48}$/.test(data.invite))
@@ -147,6 +156,7 @@ async function processRequest(data,env,ip){
         SELECT id,?,?,?,?,? FROM rooms WHERE id=? AND invite=? AND expires>unixepoch() RETURNING id`,
         id,random(32),name,slug,account.id,room,digest).first()
       if(!joined)return denied()
+      await carry(id,account.id).run()
     }else{
       await q('UPDATE members SET name=?,slug=? WHERE room=? AND id=('+actor+') AND name<>?',name,slug,room,...auth,name).run()
     }
@@ -175,12 +185,12 @@ async function processRequest(data,env,ip){
     const {game,score}=data
     requireInput(Number.isInteger(game)&&game>=0&&game<=3)
     if(score===''){
-      await q(`DELETE FROM scores WHERE room=? AND member=(${actor}) AND day=? AND game=?`,room,...auth,day,game).run()
+      await q(`DELETE FROM scores WHERE day=? AND game=? AND (room,member) IN (${everywhere})`,day,game,...everywhereArgs).run()
     }else{
       await q(`INSERT INTO scores(room,member,day,game,value,grid)
-        SELECT room,id,?,?,?,? FROM members WHERE room=? AND id=(${actor})
+        SELECT room,id,?,?,?,? FROM (${everywhere}) WHERE true
         ON CONFLICT(room,member,day,game) DO UPDATE SET value=excluded.value,grid=excluded.grid
-        WHERE scores.value<>excluded.value OR scores.grid IS NOT excluded.grid`,day,game,valueOf(game,score),gridOf(game,score,data.grid),room,...auth).run()
+        WHERE scores.value<>excluded.value OR scores.grid IS NOT excluded.grid`,day,game,valueOf(game,score),gridOf(game,score,data.grid),...everywhereArgs).run()
     }
   }else if(action!=='read')return invalid()
 
