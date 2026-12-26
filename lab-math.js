@@ -95,14 +95,15 @@ export function spread(game,mine){
   return Math.sqrt((4*guess**2+Math.max(0,n-1)*own)/(4+Math.max(0,n-1)))
 }
 // rows: [player, game id, day number, stored value, out of]. Days, games and contests get running numbers.
-export function prepare({players,games,rows}){
+export function prepare({players,games,rows,history=rows}){
   const where=new Map(games.map((g,i)=>[g.id,i])), days=[...new Set(rows.map(r=>r[2]))].sort((a,b)=>a-b), dayOf=new Map(days.map((d,i)=>[d,i]))
-  const list=rows.filter(r=>where.has(r[1])).map(([p,id,d,v,o])=>({p,g:where.get(id),d:dayOf.get(d),v,o,y:orient(id,games[where.get(id)].lower,v,o),missed:id<2?v===0:id>=100&&v<0}))
+  const read=([p,id,d,v,o])=>({p,g:where.get(id),d:dayOf.get(d),v,o,y:orient(id,games[where.get(id)].lower,v,o),missed:id<2?v===0:id>=100&&v<0})
+  const past=history.filter(r=>where.has(r[1])).map(read), list=rows.filter(r=>where.has(r[1])).map(read)
     .sort((a,b)=>a.d-b.d||a.g-b.g||a.p-b.p)
   // Real distances, in units of the game's own spread: 3300 m apart is not 100 m apart. Every game speaks the same language that way.
   // Ranks are only kept for the distribution card.
   const scale=[...games.keys()].map(g=>{
-    const mine=list.filter(r=>r.g===g), y=mine.map(r=>r.y), one=spread(games[g],mine), middle=quantile([...y].sort((a,b)=>a-b),.5), place=ranks(y)
+    const mine=list.filter(r=>r.g===g), y=mine.map(r=>r.y), known=past.filter(r=>r.g===g), one=spread(games[g],known), middle=quantile(known.map(r=>r.y).sort((a,b)=>a-b),.5), place=ranks(y)
     mine.forEach((r,i)=>{r.z=soften((r.y-middle)/one);r.share=mine.length>1?(place[i]-1)/(mine.length-1):.5})
     return one
   })
@@ -185,7 +186,7 @@ export function invert(a){
   return m.map(r=>r.slice(n))
 }
 // Bradley and Terry by minorization. Everybody also plays one drawn round against an average ghost, so nobody runs off to infinity.
-export function bradleyTerry({win,n},ghost=1){
+export function bradleyTerry({win,n},ghost=1,contests=null){
   const P=win.length, s=Array(P).fill(1)
   for(let t=0;t<2000;t++){
     let move=0
@@ -204,7 +205,21 @@ export function bradleyTerry({win,n},ghost=1){
     for(let j=0;j<P;j++)if(j!==i){const p=s[i]/(s[i]+s[j]), w=n[i][j]*p*(1-p);info[i][i]+=w;info[i][j]-=w}
   }
   // Only differences mean something, so the error is that of the distance to the group's middle.
-  const middle=mean(power), full=invert(info), side=full.map(mean), all=mean(side), cover=full.map((r,i)=>r.map((v,j)=>v-side[i]-side[j]+all)), chance=(i,j)=>1/(1+Math.exp(power[j]-power[i]))
+  let full=invert(info)
+  if(contests){
+    // Three results of one contest make three duels, which are not three independent facts: the errors are taken by contest.
+    // The larger of the two answers stands, because with few contests this one can come out too small.
+    const J=square(P), used=contests.filter(c=>c.n>1), fix=used.length>1?used.length/(used.length-1):1
+    for(const c of used){
+      const u=Array(P).fill(0)
+      for(const a of c.rows)for(const b of c.rows)if(a!==b)u[a.p]+=(a.y>b.y?1:a.y===b.y?.5:0)-s[a.p]/(s[a.p]+s[b.p])
+      for(let i=0;i<P;i++)for(let j=0;j<P;j++)J[i][j]+=fix*u[i]*u[j]
+    }
+    const mul=(A,B)=>A.map(row=>B[0].map((_,j)=>sum(row.map((v,k)=>v*B[k][j])))), by=mul(mul(full,J),full)
+    const spreadOf=M=>sum(M.map((row,i)=>row[i]))-sum(M.map(sum))/P
+    if(spreadOf(by)>spreadOf(full))full=by
+  }
+  const middle=mean(power), side=full.map(mean), all=mean(side), cover=full.map((r,i)=>r.map((v,j)=>v-side[i]-side[j]+all)), chance=(i,j)=>1/(1+Math.exp(power[j]-power[i]))
   return {power:power.map(x=>x-middle),error:cover.map((r,i)=>Math.sqrt(Math.max(0,r[i]))),chance,table:range(P).map(i=>range(P).map(j=>i===j?null:chance(i,j)))}
 }
 // Ratings move once a day. The forecasts made before each day are kept, to grade the model afterwards.
@@ -231,51 +246,63 @@ export function grade(calls){
 }
 
 // score = day's difficulty + player + player in this game + luck. Four Gibbs chains, started far apart on purpose.
+// Every game has luck of its own size: some games measure skill, others throw dice.
 export async function skills(m,{chains=4,warm=300,keep=600,seed=1773,tick}={}){
-  const {P,G,C,N}=m, rp=new Int32Array(N), rg=new Int32Array(N), rc=new Int32Array(N), z=zeros(N), nP=zeros(P), nE=zeros(P*G), nC=zeros(C)
-  m.list.forEach((r,i)=>{rp[i]=r.p;rg[i]=r.p*G+r.g;rc[i]=r.c;z[i]=r.z;nP[r.p]++;nE[r.p*G+r.g]++;nC[r.c]++})
+  const {P,G,C,N}=m, rp=new Int32Array(N), rg=new Int32Array(N), rx=new Int32Array(N), rc=new Int32Array(N), z=zeros(N), nE=zeros(P*G), nC=zeros(C), nG=zeros(G), gc=new Int32Array(C)
+  m.list.forEach((r,i)=>{rp[i]=r.p;rx[i]=r.g;rg[i]=r.p*G+r.g;rc[i]=r.c;z[i]=r.z;nE[r.p*G+r.g]++;nC[r.c]++;nG[r.g]++;gc[r.c]=r.g})
   const total=chains*keep, S=new Float32Array(total*P), every=Math.ceil(total/Math.max(100,Math.min(400,Math.floor(8e6/(C*P+1))))), thin=Math.floor(total/every)
-  const E=new Float32Array(thin*P*G), D=new Float32Array(thin*C), noise=new Float32Array(thin), shares=[], traces=[], fitE=zeros(P*G), fitD=zeros(C), sqE=zeros(P*G)
-  // Scales of the inverse gamma priors. Luck starts at .8 with the weight of twenty results: on made-up groups of a few days
+  const E=new Float32Array(thin*P*G), D=new Float32Array(thin*C), noise=new Float32Array(thin*G), shares=[], traces=[], fitE=zeros(P*G), fitD=zeros(C), sqE=zeros(P*G), noise2=zeros(G)
+  // Scales of the inverse gamma priors. Luck starts near .8: on made-up groups of a few days
   // the model was otherwise surer of the best player than it was right.
-  const prior={player:.12,special:.12,day:.25,luck:7.2}
+  const prior={player:.12,special:.12,day:.25}, bond=6
   let sigma2=0, tau2=0, special2=0
   for(let k=0;k<chains;k++){
-    const r=random(seed+k*7919), a=zeros(P), e=zeros(P*G), d=zeros(C)
+    const r=random(seed+k*7919), a=zeros(P), e=zeros(P*G), d=zeros(C), w=zeros(G).fill(1.6)
     for(let i=0;i<P;i++)a[i]=2*r.normal()
-    let vP=1, vE=.3, vD=.3, vL=.6
-    const size=Math.max(N,1), draw=(n,s,b)=>(b+s/2)/r.gamma(2+n/2)
+    let vP=1, vE=.3, vD=.3, v0=.6
+    const draw=(n,s,b)=>(b+s/2)/r.gamma(2+n/2)
     for(let t=0;t<warm+keep;t++){
-      const sD=zeros(C), sP=zeros(P), sE=zeros(P*G)
+      const sD=zeros(C), sP=zeros(P), nP=zeros(P), sE=zeros(P*G)
       for(let i=0;i<N;i++)sD[rc[i]]+=z[i]-a[rp[i]]-e[rg[i]]
-      for(let c=0;c<C;c++){const w=nC[c]/vL+1/vD;d[c]=sD[c]/vL/w+r.normal()/Math.sqrt(w)}
-      for(let i=0;i<N;i++)sP[rp[i]]+=z[i]-d[rc[i]]-e[rg[i]]
-      for(let p=0;p<P;p++){const w=nP[p]/vL+1/vP;a[p]=sP[p]/vL/w+r.normal()/Math.sqrt(w)}
+      for(let c=0;c<C;c++){const q=nC[c]*w[gc[c]]+1/vD;d[c]=sD[c]*w[gc[c]]/q+r.normal()/Math.sqrt(q)}
+      for(let i=0;i<N;i++){sP[rp[i]]+=w[rx[i]]*(z[i]-d[rc[i]]-e[rg[i]]);nP[rp[i]]+=w[rx[i]]}
+      for(let p=0;p<P;p++){const q=nP[p]+1/vP;a[p]=sP[p]/q+r.normal()/Math.sqrt(q)}
       for(let i=0;i<N;i++)sE[rg[i]]+=z[i]-d[rc[i]]-a[rp[i]]
-      for(let x=0;x<P*G;x++){const w=nE[x]/vL+1/vE;e[x]=sE[x]/vL/w+r.normal()/Math.sqrt(w)}
+      for(let x=0;x<P*G;x++){const u=w[x%G], q=nE[x]*u+1/vE;e[x]=sE[x]*u/q+r.normal()/Math.sqrt(q)}
       // Two shifts that leave the fit alone but let the chains walk freely between the levels.
-      for(let p=0;p<P;p++){let s=0;for(let g=0;g<G;g++)s+=e[p*G+g];const w=G/vE+1/vP, x=(s/vE-a[p]/vP)/w+r.normal()/Math.sqrt(w);a[p]+=x;for(let g=0;g<G;g++)e[p*G+g]-=x}
-      {let s=0,u=0;for(const x of d)s+=x;for(const x of a)u+=x;const w=C/vD+P/vP, x=(s/vD-u/vP)/w+r.normal()/Math.sqrt(w);for(let p=0;p<P;p++)a[p]+=x;for(let c=0;c<C;c++)d[c]-=x}
-      let qP=0,qE=0,qD=0,qL=0
+      for(let p=0;p<P;p++){let s=0;for(let g=0;g<G;g++)s+=e[p*G+g];const q=G/vE+1/vP, x=(s/vE-a[p]/vP)/q+r.normal()/Math.sqrt(q);a[p]+=x;for(let g=0;g<G;g++)e[p*G+g]-=x}
+      {let s=0,u=0;for(const x of d)s+=x;for(const x of a)u+=x;const q=C/vD+P/vP, x=(s/vD-u/vP)/q+r.normal()/Math.sqrt(q);for(let p=0;p<P;p++)a[p]+=x;for(let c=0;c<C;c++)d[c]-=x}
+      let qP=0,qE=0,qD=0
+      const qL=zeros(G)
       for(const x of a)qP+=x*x
       for(const x of e)qE+=x*x
       for(const x of d)qD+=x*x
-      for(let i=0;i<N;i++){const x=z[i]-d[rc[i]]-a[rp[i]]-e[rg[i]];qL+=x*x}
-      vP=draw(P,qP,prior.player);vE=draw(P*G,qE,prior.special);vD=draw(C,qD,prior.day);vL=(prior.luck+qL/2)/r.gamma(10+size/2)
+      for(let i=0;i<N;i++){const x=z[i]-d[rc[i]]-a[rp[i]]-e[rg[i]];qL[rx[i]]+=x*x}
+      vP=draw(P,qP,prior.player);vE=draw(P*G,qE,prior.special);vD=draw(C,qD,prior.day)
+      // The games' luck is tied to a common size, which is learned too. A game with few results borrows it.
+      for(let g=0;g<G;g++)w[g]=r.gamma(bond+nG[g]/2)/(bond*v0+qL[g]/2)
+      v0=r.gamma(10+G*bond)/(12.5+bond*sum(w))
       if(t<warm)continue
       // A player's level is the average over this group's games, measured from the group's middle.
       const at=k*keep+t-warm, level=range(P).map(p=>{let s=0;for(let g=0;g<G;g++)s+=e[p*G+g];return a[p]+s/G}), middle=mean(level)
       for(let p=0;p<P;p++)S[at*P+p]=level[p]-middle
-      const all=vP+vE+vD+vL
-      shares.push([vP/all,vE/all,vD/all,vL/all])
-      sigma2+=vL/total;tau2+=(vP+vE/G)/total;special2+=vE/total
+      // What part of the results' variance comes from where, among these very players, games and days.
+      let own=0, special=0, day=0, luck=0, n=0
+      for(const x of level)own+=(x-middle)**2/P
+      for(let g=0;g<G;g++){let u=0;for(let p=0;p<P;p++)u+=(a[p]+e[p*G+g]-level[p])/P;for(let p=0;p<P;p++)special+=(a[p]+e[p*G+g]-level[p]-u)**2/(P*G);luck+=nG[g]/w[g];n+=nG[g]}
+      const md=mean(d);for(const x of d)day+=(x-md)**2/Math.max(1,C)
+      luck/=Math.max(1,n)
+      const all=own+special+day+luck
+      shares.push([own/all,special/all,day/all,luck/all])
+      sigma2+=luck/total;tau2+=(vP+vE/G)/total;special2+=vE/total
+      for(let g=0;g<G;g++)noise2[g]+=1/w[g]/total
       for(let x=0;x<P*G;x++){const v=a[x/G|0]+e[x]-middle;fitE[x]+=v/total;sqE[x]+=v*v/total}
       for(let c=0;c<C;c++)fitD[c]+=(d[c]+middle)/total
       if(at%every===0&&at/every<thin){
         const s=at/every
         for(let x=0;x<P*G;x++)E[s*P*G+x]=a[x/G|0]+e[x]-middle
         for(let c=0;c<C;c++)D[s*C+c]=d[c]+middle
-        noise[s]=Math.sqrt(vL)
+        for(let g=0;g<G;g++)noise[s*G+g]=1/Math.sqrt(w[g])
       }
       if(t%300===299)await tick?.(k,t)
     }
@@ -295,7 +322,7 @@ export async function skills(m,{chains=4,warm=300,keep=600,seed=1773,tick}={}){
   const part=i=>{const x=shares.map(s=>s[i]).sort((a,b)=>a-b);return {mean:mean(x),low:quantile(x,.05),high:quantile(x,.95)}}
   const effect=range(P).map(p=>range(G).map(g=>({mean:fitE[p*G+g],sd:Math.sqrt(Math.max(0,sqE[p*G+g]-fitE[p*G+g]**2)),n:nE[p*G+g]})))
   for(const r of m.list){r.day=fitD[r.c];r.fair=r.z-r.day;r.left=r.fair-effect[r.p][r.g].mean}
-  return {players,effect,shares:{player:part(0),special:part(1),day:part(2),luck:part(3)},sigma2,tau2,special2,day:fitD,draws:{E,D,noise,n:thin},traces,total,chains,keep,S}
+  return {players,effect,shares:{player:part(0),special:part(1),day:part(2),luck:part(3)},sigma2,tau2,special2,noise2,day:fitD,draws:{E,D,noise,n:thin},traces,total,chains,keep,S}
 }
 // Split R-hat and effective sample size after Gelman and Geyer.
 export function diagnose(chains){
@@ -321,7 +348,7 @@ export function parallel(m,s,seed=42){
       const g=m.contests[c].g
       let best=-Infinity, who=[]
       for(let p=0;p<P;p++){
-        const v=known[c][p]??D[t*C+c]+E[t*P*G+p*G+g]+noise[t]*r.normal()
+        const v=known[c][p]??D[t*C+c]+E[t*P*G+p*G+g]+noise[t*G+g]*r.normal()
         if(v>best){best=v;who=[p]}else if(v===best)who.push(p)
       }
       for(const p of who)got[p]+=1/who.length
@@ -338,7 +365,7 @@ export function tomorrow(m,s,seed=77){
     const win=Array(P).fill(0), row=new Float64Array(P)
     for(let t=0;t<n;t++){
       for(let p=0;p<P;p++)row[p]=E[t*P*G+p*G+g]
-      for(let k=0;k<again;k++)win[pick(row,0,P,noise[t],r,out)]+=1/(n*again)
+      for(let k=0;k<again;k++)win[pick(row,0,P,noise[t*G+g],r,out)]+=1/(n*again)
     }
     return win
   })
@@ -350,7 +377,7 @@ export function luck(m,s,seed=99){
     if(c.n<2)continue
     const got=Array(c.n).fill(0), row=new Float64Array(c.n), out=new Float64Array(c.n)
     let k=0
-    for(let t=0;t<n;t+=step){k++;c.rows.forEach((x,i)=>row[i]=E[t*P*G+x.p*G+c.g]);got[pick(row,0,c.n,noise[t],r,out)]++}
+    for(let t=0;t<n;t+=step){k++;c.rows.forEach((x,i)=>row[i]=E[t*P*G+x.p*G+c.g]);got[pick(row,0,c.n,noise[t*G+c.g],r,out)]++}
     c.rows.forEach((x,i)=>{const q=got[i]/k, o=res[x.p];o.win+=x.win;o.expected+=q;o.spread+=q*(1-q);o.n++})
   }
   return res.map(o=>({...o,luck:o.win-o.expected,spread:Math.sqrt(o.spread),z:o.spread?(o.win-o.expected)/Math.sqrt(o.spread):0}))
@@ -370,17 +397,17 @@ export function shuffle(m,times=2000,seed=5){
   }
   return {seen,draws,p:(1+draws.filter(x=>x>=seen-1e-9).length)/(times+1),n:groups.length}
 }
-// Each player's day: the mean of the results after the day's difficulty is taken out.
-export function daily(m){
-  return range(m.P).map(p=>range(m.D).map(d=>{const x=m.list.filter(r=>r.p===p&&r.d===d);return x.length?{d,n:x.length,v:mean(x.map(r=>r.fair)),win:sum(x.map(r=>r.win))}:null}))
+// Each player's day: the mean of the results after the day's difficulty is taken out, and how far it can be trusted.
+export function daily(m,s){
+  return range(m.P).map(p=>range(m.D).map(d=>{const x=m.list.filter(r=>r.p===p&&r.d===d);return x.length?{d,n:x.length,e:sum(x.map(r=>s.noise2[r.g]+s.special2))/x.length**2,v:mean(x.map(r=>r.fair)),win:sum(x.map(r=>r.win))}:null}))
 }
 // Kalman filter with a local level and the Rauch, Tung and Striebel smoother. The drift is chosen by likelihood.
-export function form(points,noise,times){
+export function form(points,times){
   const run=q=>{
     let a=0, v=1, like=0
     const steps=points.map((o,i)=>{
       const gap=i?times[i]-times[i-1]:0, pa=a, pv=v+q*gap
-      if(o){const s=pv+noise/o.n, e=o.v-pa, k=pv/s;like-=.5*(Math.log(s)+e*e/s);a=pa+k*e;v=pv*(1-k)}else{a=pa;v=pv}
+      if(o){const s=pv+o.e, e=o.v-pa, k=pv/s;like-=.5*(Math.log(s)+e*e/s);a=pa+k*e;v=pv*(1-k)}else{a=pa;v=pv}
       return {pa,pv,a,v}
     })
     return {like,steps}
@@ -396,10 +423,10 @@ export function form(points,noise,times){
 // How the belief in the best player grew, day by day. A contest only says who was better than the others in it,
 // so its middle is projected out: every day adds (I - 11'/n) to the precision.
 export function belief(m,s,seed=11){
-  const {P}=m, r=random(seed), T=1500, dice=range(T).map(()=>range(P).map(()=>r.normal())), noise=s.sigma2+s.special2, A=range(P).map(i=>range(P).map(j=>i===j?1/s.tau2:0)), b=Array(P).fill(0)
+  const {P}=m, r=random(seed), T=1500, dice=range(T).map(()=>range(P).map(()=>r.normal())), A=range(P).map(i=>range(P).map(j=>i===j?1/s.tau2:0)), b=Array(P).fill(0)
   return range(m.D).map(d=>{
     for(const c of m.contests)if(c.d===d&&c.n>1){
-      const a=mean(c.rows.map(q=>q.z))
+      const a=mean(c.rows.map(q=>q.z)), noise=s.noise2[c.g]+s.special2
       for(const q of c.rows){b[q.p]+=(q.z-a)/noise;for(const o of c.rows)A[q.p][o.p]+=((q===o)-1/c.n)/noise}
     }
     const V=invert(A), at=V.map(row=>sum(row.map((v,i)=>v*b[i]))), L=cholesky(V), best=Array(P).fill(0)
@@ -435,7 +462,7 @@ export function together(m){
   return range(m.P).map(i=>range(m.P).map(j=>{
     if(i===j)return null
     const both=of.filter(x=>x.has(i)&&x.has(j)), n=both.length, r=n>2?spearman(both.map(x=>x.get(i)),both.map(x=>x.get(j))):0, f=Math.atanh(Math.max(-.999,Math.min(.999,r))), e=n>3?1.06/Math.sqrt(n-3):9
-    return {n,r,low:Math.tanh(f-1.96*e),high:Math.tanh(f+1.96*e)}
+    return {n,r,p:2*(1-phi(Math.abs(f)/e)),low:Math.tanh(f-1.96*e),high:Math.tanh(f+1.96*e)}
   }))
 }
 // Random walk that always moves on to someone who beat you. Shares of the duels, not their number: playing often is no merit.
@@ -467,7 +494,9 @@ export const copeland=({win,n})=>win.map((row,i)=>sum(row.map((w,j)=>i===j||!n[i
 export const order=v=>ranks(v.map(x=>-Math.round(x*1e9)/1e9))
 export function agreement(table){
   const k=table.length, n=table[0].length, s=range(n).map(p=>sum(table.map(r=>r[p]))), m=mean(s)
-  return n>1?12*sum(s.map(x=>(x-m)**2))/(k*k*(n**3-n)):1
+  // Tied places leave less room for agreement, which the usual formula forgets.
+  const ties=sum(table.map(row=>{const c=new Map();for(const x of row)c.set(x,(c.get(x)||0)+1);return sum([...c.values()].map(t=>t**3-t))})), room=k*k*(n**3-n)-k*ties
+  return n>1&&room>0?Math.min(1,12*sum(s.map(x=>(x-m)**2))/room):1
 }
 // Jacobi rotations for a symmetric matrix, largest value first.
 export function eigen(a){
@@ -499,12 +528,21 @@ export function map2d(effect){
 }
 export const gini=v=>{const x=[...v].sort((a,b)=>a-b), t=sum(x);return t?sum(x.map((y,i)=>(2*(i+1)-x.length-1)*y))/(x.length*t):0}
 export const entropy=p=>-sum(p.map(x=>x>0?x*Math.log2(x):0))
+// From counts, with Miller and Madow's correction: few results make anybody look more predictable than they are.
+export const surprise=counts=>{const n=sum(counts), k=counts.filter(Boolean).length;return n?Math.min(Math.log2(counts.length),entropy(counts.map(c=>c/n))+(k-1)/(2*n*Math.LN2)):0}
+// Looking at many at once, somebody always stands out by chance. Holm's method: which of these p values still hold?
+export function holm(ps,level=.05){
+  const order=range(ps.length).sort((a,b)=>ps[a]-ps[b]), out=Array(ps.length).fill(false)
+  for(const [i,k] of order.entries()){if(ps[k]>level/(ps.length-i))break;out[k]=true}
+  return out
+}
 // Leaving out the games one is bad at lifts the average. This is by how much.
 export const cherry=(m,s)=>range(m.P).map(p=>{const row=s.effect[p], n=sum(row.map(c=>c.n));return {p,gain:n?sum(row.map(c=>c.n/n*c.mean))-mean(row.map(c=>c.mean)):0,games:row.filter(c=>c.n).length}})
 export function anatomy(m,s){
+  const {E,noise,n:T}=s.draws, {P,G}=m
   return range(m.G).map(g=>{
-    const mine=m.contests.filter(c=>c.g===g), real=mine.filter(c=>c.n>1), level=s.effect.map(r=>r[g].mean), between=variance(level)*(m.P-1)/m.P, days=mine.map(c=>c.rows[0].day)
-    return {g,n:sum(mine.map(c=>c.n)),contests:mine.length,real:real.length,skill:between/(between+s.sigma2),tie:real.length?real.filter(c=>c.rows.filter(r=>r.win>0).length>1).length/real.length:0,crowd:mine.length?mean(mine.map(c=>c.n))/m.P:0,moody:Math.sqrt(variance(days)),best:level.indexOf(Math.max(...level))}
+    const mine=m.contests.filter(c=>c.g===g), real=mine.filter(c=>c.n>1), level=s.effect.map(r=>r[g].mean), parts=range(T).map(t=>{const x=range(P).map(p=>E[t*P*G+p*G+g]), v=variance(x)*(P-1)/P;return v/(v+noise[t*G+g]**2)}).sort((a,b)=>a-b), days=mine.map(c=>c.rows[0].day)
+    return {g,n:sum(mine.map(c=>c.n)),contests:mine.length,real:real.length,skill:mean(parts),low:quantile(parts,.05),high:quantile(parts,.95),luck:Math.sqrt(s.noise2[g]),tie:real.length?real.filter(c=>c.rows.filter(r=>r.win>0).length>1).length/real.length:0,crowd:mine.length?mean(mine.map(c=>c.n))/m.P:0,moody:Math.sqrt(variance(days)),best:level.indexOf(Math.max(...level))}
   })
 }
 // Results needed until the first two are told apart with 95 % certainty in 8 of 10 worlds.
@@ -514,10 +552,11 @@ export function patience(s){
   const gap=a.mean-b.mean
   return {a:a.p,b:b.p,gap,need:Math.ceil(2*s.sigma2*(1.96+.84)**2/Math.max(gap,.02)**2)}
 }
-export function surprises(m,s,bt){
-  const d=Math.sqrt(s.sigma2), upsets=[]
-  for(const c of m.contests)for(const a of c.rows)for(const b of c.rows)if(a.y>b.y)upsets.push({a,b,p:bt.chance(a.p,b.p),c})
-  return {best:[...m.list].sort((a,b)=>b.left-a.left).slice(0,5).map(r=>({r,z:r.left/d})),worst:[...m.list].sort((a,b)=>a.left-b.left).slice(0,5).map(r=>({r,z:r.left/d})),upsets:upsets.sort((a,b)=>a.p-b.p).slice(0,5)}
+// An upset is a win by at least this much, seen from what both can do in this game.
+export function surprises(m,s){
+  const size=r=>r.left/Math.sqrt(s.noise2[r.g]), upsets=[]
+  for(const c of m.contests)for(const a of c.rows)for(const b of c.rows)if(a.y>b.y){const x=s.effect[a.p][c.g], y=s.effect[b.p][c.g];upsets.push({a,b,c,p:Math.max(1e-6,1-phi((a.z-b.z-x.mean+y.mean)/Math.sqrt(2*s.noise2[c.g]+x.sd**2+y.sd**2)))})}
+  return {best:[...m.list].sort((a,b)=>size(b)-size(a)).slice(0,5).map(r=>({r,z:size(r)})),worst:[...m.list].sort((a,b)=>size(a)-size(b)).slice(0,5).map(r=>({r,z:size(r)})),upsets:upsets.sort((a,b)=>a.p-b.p).slice(0,5)}
 }
 // Made-up results of four famous mathematicians with a known truth, for the example view and for the tests.
 export function example(games,days=70,seed=1773){

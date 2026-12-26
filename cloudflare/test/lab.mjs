@@ -36,10 +36,27 @@ assert.deepEqual([L.orient(0,1,0),L.orient(0,1,3),L.orient(100,1,-1,6),L.orient(
 const games=[0,1,2,3,4,5].map(id=>({id,lower:null})).concat([{id:100,lower:1},{id:101,lower:0}])
 {
  const ex=L.example(games,120), m=L.prepare(ex), s=await L.skills(m), truth=ex.truth.level.map((l,p)=>l+L.mean(ex.truth.special[p])+(p===3?.55:0))
- assert(L.pearson(truth,s.players.map(p=>p.mean))>.95);assert(s.players.every(p=>p.rhat<1.05&&p.ess>400));near(L.sum(Object.values(s.shares).map(x=>x.mean)),1,1e-6)
+ const odd=L.surprises(m,s).upsets;assert(odd[0].p<odd[4].p&&odd[4].p<.05);assert(L.pearson(truth,s.players.map(p=>p.mean))>.95);assert(s.players.every(p=>p.rhat<1.05&&p.ess>400));near(L.sum(Object.values(s.shares).map(x=>x.mean)),1,1e-6)
  for(const t of L.tomorrow(m,s))near(L.sum(t),1,1e-6)
  near(L.sum(L.luck(m,s).map(x=>x.luck)),0,1e-6);near(L.sum(L.belief(m,s).at(-1)),1,1e-6);assert(L.shuffle(m).p<.01)
 }
+// Every game has luck of its own size, and the model finds out which is which. Its 94 % intervals hold about that often.
+{
+ let inside=0, all=0, order=0
+ for(let k=1;k<=30;k++){
+  const r=L.random(300+k), level=[0,1,2,3].map(()=>.3*r.normal()), own=level.map(()=>Array.from({length:6},()=>.3*r.normal())), luck=[.4,.6,.8,1,1.2,1.4], rows=[]
+  for(let d=0;d<30;d++)for(let g=0;g<6;g++){const hard=.4*r.normal();for(let p=0;p<4;p++)if(r.next()<.7)rows.push([p,200+g,d,Math.round((10+level[p]+own[p][g]-hard+luck[g]*r.normal())*1000),null])}
+  const m=L.prepare({players:[{},{},{},{}],games:luck.map((_,g)=>({id:200+g,lower:0})),rows}), s=await L.skills(m,{warm:150,keep:200}), t=level.map((l,p)=>L.mean(luck.map((_,g)=>(l+own[p][g])*10/m.scale[g]))), mid=L.mean(t)
+  s.players.forEach((q,p)=>{all++;inside+=t[p]-mid>=q.q[0]&&t[p]-mid<=q.q[4]})
+  order+=L.spearman([...s.noise2].map((v,g)=>v*m.scale[g]**2),luck)/30
+ }
+ assert(inside/all>.86,'intervals '+inside/all);assert(order>.9,'luck by game '+order)
+}
+assert.deepEqual(L.holm([.01,.04,.03]),[true,false,false]);assert.deepEqual(L.holm([.01,.02,.03]),[true,true,true]);near(L.agreement([[1,2.5,2.5],[1,2.5,2.5]]),1,1e-9);near(L.surprise([5,5,0,0]),1+1/(20*Math.LN2),1e-9)
+// Three results of one contest are not three facts: seen as clusters the error may only grow.
+{const m=L.prepare(L.example([2,3].map(id=>({id,lower:0})),40)), d=L.duels(m), one=L.bradleyTerry(d), two=L.bradleyTerry(d,1,m.contests);assert.deepEqual(one.power,two.power);assert(L.sum(two.error)>=L.sum(one.error)-1e-9)}
+// A week is measured with the yardstick of all days.
+{const rows=[[0,2,0,1000,null],[1,2,0,6000,null],[0,2,1,2000,null],[1,2,1,5000,null],[0,2,9,3000,null],[1,2,9,3100,null]], a=L.prepare({players:[{},{}],games:[{id:2,lower:0}],rows:rows.slice(4),history:rows}), b=L.prepare({players:[{},{}],games:[{id:2,lower:0}],rows});near(a.scale[0],b.scale[0],1e-9)}
 // Where nobody is better, the test cries wolf in about one of twenty worlds.
 let wolf=0
 for(let k=1;k<=150;k++){const r=L.random(k), rows=[];for(let d=0;d<10;d++)for(let p=0;p<3;p++)rows.push([p,2,d,Math.round(3000+500*r.normal()),null]);if(L.shuffle(L.prepare({players:[1,2,3],games:[{id:2,lower:0}],rows}),300,k).p<.05)wolf++}
@@ -83,7 +100,7 @@ try{
  const p=await open({...devices['iPhone 13'],...still},long)
  assert.equal(await p.isVisible('#lab'),false);assert.equal(await p.evaluate(()=>performance.getEntriesByType('resource').some(e=>e.name.includes('/lab'))),false)
  await p.click('#advanced');await p.waitForSelector('#lab .lab-end');assert.equal(await p.isVisible('#boards'),false)
- const count=await p.locator('.lab-card').count();assert.equal(count,Object.keys(info).length);await tidy(p);assert.equal(await p.locator('.lab-lock').count(),0);await shot(p,'90-telefon')
+ const count=await p.locator('.lab-card').count();assert.equal(count,Object.keys(info).length);await tidy(p);assert.match(await p.textContent('.lab-end'),/sayılmayan: Yönü belirsiz/);assert.equal(await p.locator('.lab-lock').count(),0);await shot(p,'90-telefon')
  // Every card explains itself, formula included.
  for(let i=0;i<count;i++){
   await p.locator('.lab-title button').nth(i).click();await p.waitForSelector('#content .formula math')

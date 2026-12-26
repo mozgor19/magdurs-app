@@ -198,19 +198,19 @@ export async function show(root,data){
   const say=t=>{const p=root.querySelector('.lab-wait p');if(p)p.textContent=t}
   // A game whose better side is not known yet cannot be judged.
   const judged=new Set(src.games.filter(g=>g.lower!==null).map(g=>g.id)), rows=src.rows.filter(r=>judged.has(r[1])&&(!real||r[2]>=src.from)), used=new Set(rows.map(r=>r[0])), who=src.players.map((p,at)=>({...p,at})).filter(p=>used.has(p.at)), move=new Map(who.map((p,i)=>[p.at,i])), played=new Set(rows.map(r=>r[1]))
-  const m=S.prepare({players:who,games:src.games.filter(g=>played.has(g.id)).map(g=>({...g,name:src.names.get(g.id)||'Oyun '+g.id})),rows:rows.map(r=>[move.get(r[0]),...r.slice(1)])})
+  const m=S.prepare({players:who,games:src.games.filter(g=>played.has(g.id)).map(g=>({...g,name:src.names.get(g.id)||'Oyun '+g.id})),rows:rows.map(r=>[move.get(r[0]),...r.slice(1)]),history:src.rows.filter(r=>judged.has(r[1])&&played.has(r[1]))})
   if(m.P<2||!m.contests.some(c=>c.n>1)){paint(root,null,{src,m});return}
   const t0=performance.now()
   say('Skor farkları ortak ölçüye çevriliyor…');await wait()
   const k={m,who,src,fair:S.fairness(m),duel:S.duels(m),gap:S.margins(m)}
-  k.bt=S.bradleyTerry(k.duel);k.elo=S.elo(m)
+  k.bt=S.bradleyTerry(k.duel,1,m.contests);k.elo=S.elo(m)
   say('Dört Markov zinciri yürüyor…');await wait()
   k.skill=await S.skills(m,{tick:wait})
   if(mine!==turn)return
   say('Paralel evrenler oynatılıyor…');await wait()
   k.world=S.parallel(m,k.skill);k.next=S.tomorrow(m,k.skill);k.luck=S.luck(m,k.skill);await wait()
-  k.shuffle=S.shuffle(m);k.belief=S.belief(m,k.skill);k.daily=S.daily(m);await wait()
-  k.form=k.daily.map(d=>S.form(d,k.skill.sigma2,m.days));k.rank=S.pagerank(k.duel);k.anatomy=S.anatomy(m,k.skill);k.took=performance.now()-t0
+  k.shuffle=S.shuffle(m);k.belief=S.belief(m,k.skill);k.daily=S.daily(m,k.skill);await wait()
+  k.form=k.daily.map(d=>S.form(d,m.days));k.rank=S.pagerank(k.duel);k.anatomy=S.anatomy(m,k.skill);k.took=performance.now()-t0
   if(mine!==turn)return
   paint(root,k,{src,m})
 }
@@ -222,7 +222,7 @@ function example(data){
 function paint(root,k,{src,m}){
   stopWalk?.();watch?.disconnect()
   const place=scrollY
-  const cards=[], parts=[], toggle=h('button',{type:'button',onclick:()=>{fake=!fake;show(box,last).then(()=>box.scrollIntoView({block:'start'}))}},fake?'← Kendi grubuma dön':'🧪 Örnek veriyle dolu halini gör')
+  const unclear=src.games.filter(g=>g.lower===null&&src.rows.some(r=>r[1]===g.id)), cards=[], parts=[], toggle=h('button',{type:'button',onclick:()=>{fake=!fake;show(box,last).then(()=>box.scrollIntoView({block:'start'}))}},fake?'← Kendi grubuma dön':'🧪 Örnek veriyle dolu halini gör')
   const head=h('div',{className:'lab-head'}), words=h('div',{},h('span',{className:'for'},'İTÜ Matematik Mühendislerine özel'),h('h2',{},'Mağdurs İstatistik Laboratuvarı'))
   head.innerHTML=badge
   head.append(words)
@@ -373,7 +373,7 @@ function paint(root,k,{src,m}){
     return g
   },rows:[['Oyuncu','PageRank','Kazandığı düello','Toplam'],P.map(p=>[name(p),pct(k.rank[p],1),num(sum(duel.win[p]),1),sum(duel.n[p])])],take:(()=>{for(const a of P)for(const b of P)for(const c of P)if(a<b&&a<c&&b!==c&&duel.win[a][b]>duel.win[b][a]&&duel.win[b][c]>duel.win[c][b]&&duel.win[c][a]>duel.win[a][c])return 'Taş kağıt makas bulundu: '+[a,b,c,a].map(name).join(' > ')+'.';return 'Döngü yok: üstünlük sıralaması kendi içinde tutarlı.'})()})
   const near=S.together(m), pairs=P.flatMap(i=>P.filter(j=>j>i&&near[i][j].n>=5).map(j=>({i,j,...near[i][j]}))).sort((a,b)=>b.r-a.r), common=Math.max(0,...P.flatMap(i=>P.map(j=>i===j?0:near[i][j].n)))
-  add('together',{sub:'Aynı oyunun aynı gününde birlikte hareket. Küçük sayı ortak oyun adedi.',need:[common,5,'ortak oyun'],draw:()=>heat('Oyuncu',who.map(p=>p.name),who.map(p=>p.name),(i,j)=>i===j?null:near[i][j].n<5?{text:'·',small:near[i][j].n}:{text:sign(near[i][j].r),small:near[i][j].n,color:two(near[i][j].r,.6),tip:[name(i)+' ve '+name(j),'ρ = '+sign(near[i][j].r),'%95 aralık: '+sign(near[i][j].low)+' ile '+sign(near[i][j].high),near[i][j].n+' ortak oyun']}),take:pairs.length?'En çok aynı kaderi paylaşan ikili: '+name(pairs[0].i)+' ve '+name(pairs[0].j)+' (ρ = '+sign(pairs[0].r)+(pairs[0].low>0?', anlamlı).':', aralık sıfırı içeriyor).'):''})
+  add('together',{sub:'Aynı oyunun aynı gününde birlikte hareket. Küçük sayı ortak oyun adedi.',need:[common,5,'ortak oyun'],draw:()=>heat('Oyuncu',who.map(p=>p.name),who.map(p=>p.name),(i,j)=>i===j?null:near[i][j].n<5?{text:'·',small:near[i][j].n}:{text:sign(near[i][j].r),small:near[i][j].n,color:two(near[i][j].r,.6),tip:[name(i)+' ve '+name(j),'ρ = '+sign(near[i][j].r),'%95 aralık: '+sign(near[i][j].low)+' ile '+sign(near[i][j].high),near[i][j].n+' ortak oyun']}),take:pairs.length?'En çok aynı kaderi paylaşan ikili: '+name(pairs[0].i)+' ve '+name(pairs[0].j)+' (ρ = '+sign(pairs[0].r)+(S.holm(pairs.map(x=>x.p))[0]&&pairs[0].r>0?', şansla açıklanamaz).':', şans da olabilir).'):''})
 
   // V
   part('V','Zaman')
@@ -400,7 +400,7 @@ function paint(root,k,{src,m}){
     const slide=h('div',{className:'lab-scroll'},g), out=h('div',{className:'lab-days'},names,slide);setTimeout(()=>slide.scrollLeft=1e6);return out
   },take:(()=>{const all=P.flatMap(p=>k.daily[p].map((o,d)=>o&&o.n>1&&{p,d,...o}).filter(Boolean)).sort((a,b)=>b.v-a.v);return all.length?'En parlak gün: '+name(all[0].p)+', '+date(all[0].d)+'. En karanlık gün: '+name(all.at(-1).p)+', '+date(all.at(-1).d)+'.':''})()})
   const moves=P.map(p=>{const t=S.trend(k.daily[p],m.days);return {t,r:S.streak(k.daily[p].map((o,d)=>o&&{...o,v:o.v-t.slope*m.days[d]}))}})
-  add('trends',{sub:'Eğilim ve sıcak el testi',need:[m.D,8,'gün'],draw:()=>table(['Oyuncu','30 günde','p','Ardışıklık','p'],P.map(p=>[name(p),sign(moves[p].t.slope*30),pval(moves[p].t.p),moves[p].r.n<8?'az veri':sign(moves[p].r.r),moves[p].r.n<8?'':pval(moves[p].r.p)])),take:(()=>{const up=P.filter(p=>moves[p].t.p<.05), hot=P.filter(p=>moves[p].r.p<.05&&moves[p].r.r>0);return (up.length?up.map(p=>name(p)+(moves[p].t.slope>0?' gelişiyor':' geriliyor')).join(', ')+'.':'Kimsede kanıtlanmış bir gelişme veya gerileme yok.')+(hot.length?' Serisi gerçek görünen: '+hot.map(name).join(', ')+'.':' Sıcak el kanıtı da yok.')})()})
+  add('trends',{sub:'Eğilim ve sıcak el testi',need:[m.D,8,'gün'],draw:()=>table(['Oyuncu','30 günde','p','Ardışıklık','p'],P.map(p=>[name(p),sign(moves[p].t.slope*30),pval(moves[p].t.p),moves[p].r.n<8?'az veri':sign(moves[p].r.r),moves[p].r.n<8?'':pval(moves[p].r.p)])),take:(()=>{const real=S.holm(moves.map(x=>x.t.p)), warm=S.holm(moves.map(x=>x.r.p)), up=P.filter(p=>real[p]), hot=P.filter(p=>warm[p]&&moves[p].r.r>0);return (up.length?up.map(p=>name(p)+(moves[p].t.slope>0?' gelişiyor':' geriliyor')).join(', ')+'.':'Kimsede kanıtlanmış bir gelişme veya gerileme yok.')+(hot.length?' Serisi gerçek görünen: '+hot.map(name).join(', ')+'.':' Sıcak el kanıtı da yok.')})()})
   const week=['Pzt','Sal','Çar','Per','Cum','Cmt','Paz'], dayNo=d=>(new Date(stamp+m.days[d]*86400000).getUTCDay()+6)%7, byDay=P.map(p=>week.map((_,j)=>{const x=k.daily[p].filter((o,d)=>o&&dayNo(d)===j);return {n:x.length,v:mean(x.map(o=>o.v))}}))
   add('weekday',{sub:'Güne göre ortalama performans',need:[m.D,14,'gün'],draw:()=>heat('Oyuncu',week,who.map(p=>p.name),(p,j)=>byDay[p][j].n?{text:sign(byDay[p][j].v,1),color:two(byDay[p][j].v,.6),tip:[name(p)+' • '+week[j],'Ortalama: '+sign(byDay[p][j].v),byDay[p][j].n+' gün']}:null),take:(()=>{const x=P.flatMap(p=>week.map((_,j)=>({p,j,...byDay[p][j]}))).filter(c=>c.n>1).sort((a,b)=>b.v-a.v);return x.length?'En uğurlu gün: '+name(x[0].p)+' için '+week[x[0].j]+'. En uğursuz: '+name(x.at(-1).p)+' için '+week[x.at(-1).j]+'.':''})()})
 
@@ -409,9 +409,9 @@ function paint(root,k,{src,m}){
   const bodies=[...k.anatomy].sort((a,b)=>b.skill-a.skill)
   add('games',{wide:true,sub:'Beceri payı: farkların ne kadarı oyuncudan geliyor?',draw:w=>{
     const l=w<420?w*.33:150, top=Math.max(.3,...bodies.map(x=>x.skill)), g=s('svg',{width:w,height:bodies.length*30+6,viewBox:`0 0 ${w} ${bodies.length*30+6}`,role:'img','aria-label':info.games.t})
-    bodies.forEach((x,i)=>{const y=i*30+4, d=Math.max(3,x.skill/top*(w-l-56));g.append(tip(s('g',{},s('rect',{x:0,y:i*30,width:w,height:30,fill:'transparent'}),label(0,y+14,cut(game(x.g),w<420?12:18),{fill:ink,'font-weight':700,'font-size':12.5}),s('path',{d:`M${l} ${y}h${d-3}q3 0 3 3v12q0 3 -3 3h${3-d}Z`,fill:'#3987e5'}),label(l+d+7,y+14,pct(x.skill),{fill:ink,'font-weight':700,'font-size':12})),game(x.g),'Beceri payı: '+pct(x.skill,1),x.n+' skor, '+x.real+' karşılaşma','En iyisi: '+name(x.best)))})
+    bodies.forEach((x,i)=>{const y=i*30+4, d=Math.max(3,x.skill/top*(w-l-56));g.append(tip(s('g',{},s('rect',{x:0,y:i*30,width:w,height:30,fill:'transparent'}),label(0,y+14,cut(game(x.g),w<420?12:18),{fill:ink,'font-weight':700,'font-size':12.5}),s('path',{d:`M${l} ${y}h${d-3}q3 0 3 3v12q0 3 -3 3h${3-d}Z`,fill:'#3987e5'}),label(l+d+7,y+14,pct(x.skill),{fill:ink,'font-weight':700,'font-size':12})),game(x.g),'Beceri payı: '+pct(x.skill,1),'%90 aralık: '+pct(x.low)+' ile '+pct(x.high),x.n+' skor, '+x.real+' karşılaşma','En iyisi: '+name(x.best)))})
     return h('div',{},g)
-  },rows:[['Oyun','Beceri','Skor','Karşılaşma','Beraberlik','Katılım','Zorluk oynaması','En iyi'],bodies.map(x=>[game(x.g),pct(x.skill,1),x.n,x.real,pct(x.tie),pct(x.crowd),num(x.moody),name(x.best)])],take:bodies.length>1?'Yeteneği en çok ölçen oyun '+game(bodies[0].g)+'. Zara en yakın olan '+game(bodies.at(-1).g)+'.':''})
+  },rows:[['Oyun','Beceri','Alt','Üst','Şans (puan)','Skor','Karşılaşma','Beraberlik','Katılım','Zorluk oynaması','En iyi'],bodies.map(x=>[game(x.g),pct(x.skill,1),pct(x.low),pct(x.high),num(x.luck),x.n,x.real,pct(x.tie),pct(x.crowd),num(x.moody),name(x.best)])],take:bodies.length>1?(bodies[0].low>bodies.at(-1).skill?'':'Aralıklar hâlâ geniş, sıralama değişebilir. ')+'Yeteneği en çok ölçen oyun '+game(bodies[0].g)+'. Zara en yakın olan '+game(bodies.at(-1).g)+'.':''})
   add('map',{sub:'PCA. Şekiller oyuncu, oklar oyun.',need:[m.P>2&&m.G>2?3:Math.min(2,m.P),3,'oyuncu ve oyun'],draw:w=>{
     const a=S.map2d(skill.effect), M=Math.max(1e-6,...a.flatMap(x=>x.player.map(Math.abs)))*1.35, G=Math.max(1e-6,...range(m.G).map(g=>Math.hypot(a[0].game[g],a[1].game[g]))), c=plot(w,310,{x:[-M,M],y:[-M,M],xt:[],yt:[],l:10,r:10,xl:'1. bileşen, farkın '+pct(a[0].part)+' kadarı',yl:'2. bileşen, '+pct(a[1].part),name:info.map.t}), used=P.map(p=>[c.X(a[0].player[p]),c.Y(a[1].player[p])])
     c.g.append(s('line',{x1:c.X(0),x2:c.X(0),y1:c.t,y2:c.H-c.b,stroke:rule}),s('line',{x1:c.l,x2:w-c.r,y1:c.Y(0),y2:c.Y(0),stroke:rule}))
@@ -423,7 +423,7 @@ function paint(root,k,{src,m}){
     P.forEach(p=>c.g.append(tip(s('g',{},s('circle',{cx:c.X(a[0].player[p]),cy:c.Y(a[1].player[p]),r:16,fill:'transparent'}),mark(at(p),c.X(a[0].player[p]),c.Y(a[1].player[p]),7)),name(p))))
     return h('div',{},legend(who),c.g)
   },take:(()=>{const v=skill.effect.map(r=>r.map(c=>c.mean)), x=P.flatMap(i=>P.filter(j=>j>i).map(j=>({i,j,d:Math.hypot(...v[i].map((q,g)=>q-v[j][g]))}))).sort((a,b)=>a.d-b.d);return x.length>1?'Profili en benzeyen ikili: '+name(x[0].i)+' ve '+name(x[0].j)+'. Birbirinden en farklı ikili: '+name(x.at(-1).i)+' ve '+name(x.at(-1).j)+'.':''})()})
-  const words2=P.map(p=>{const x=m.list.filter(r=>r.p===p&&m.games[r.g].id<2), c=Array(7).fill(0);for(const r of x)c[r.v?r.v-1:6]++;return {p,n:x.length,c,H:x.length?S.entropy(c.map(v=>v/x.length)):0,mean:x.length?sum(c.map((v,i)=>v*(i+1)))/x.length:0}}).filter(x=>x.n)
+  const words2=P.map(p=>{const x=m.list.filter(r=>r.p===p&&m.games[r.g].id<2), c=Array(7).fill(0);for(const r of x)c[r.v?r.v-1:6]++;return {p,n:x.length,c,H:S.surprise(c),mean:x.length?sum(c.map((v,i)=>v*(i+1)))/x.length:0}}).filter(x=>x.n)
   add('wordle',{sub:'TR ve EN birlikte. Son sütun X.',need:[Math.max(0,...words2.map(x=>x.n)),3,'Wordle'],draw:w=>{
     const top=Math.max(...words2.flatMap(x=>x.c.map(v=>v/x.n))), g=h('div',{className:'lab-multi'});g.style.gridTemplateColumns='repeat(2,minmax(0,1fr))'
     const W=(w-12)/2
@@ -439,7 +439,8 @@ function paint(root,k,{src,m}){
   // VII
   part('VII','Şans ve risk')
   const lucky=[...k.luck].sort((a,b)=>b.luck-a.luck), lMax=Math.max(1,...lucky.map(x=>Math.max(Math.abs(x.luck),1.96*x.spread)))
-  add('luck',{sub:'Alınan eksi hak edilen birincilik. İnce çizgi olağan şans.',draw:w=>sides(w,lucky.map(x=>({at:at(x.p),name:name(x.p),v:x.luck,range:1.96*x.spread,tip:['Aldığı: '+num(x.win,1),'Hak ettiği: '+num(x.expected,1),'Fark: '+sign(x.luck,1),'Olağan aralık: ±'+num(1.96*x.spread,1)]})),{max:lMax,tf:x=>sign(x,1),name:info.luck.t}),rows:[['Oyuncu','Aldığı','Hak ettiği','Şans','z'],lucky.map(x=>[name(x.p),num(x.win,1),num(x.expected,1),sign(x.luck,1),sign(x.z,1)])],take:lucky.some(x=>Math.abs(x.z)>1.96)?name(lucky.find(x=>Math.abs(x.z)>1.96).p)+' olağan şans aralığının dışında. Evren bir şeyler çeviriyor.':'En şanslı '+name(lucky[0].p)+', en şanssız '+name(lucky.at(-1).p)+'. Ama hepsi olağan sınırlar içinde, şikayet reddedildi.'})
+  const odds=S.holm(lucky.map(x=>2*(1-S.phi(Math.abs(x.z))))), odd2=x=>odds[lucky.indexOf(x)]
+  add('luck',{sub:'Alınan eksi hak edilen birincilik. İnce çizgi olağan şans.',draw:w=>sides(w,lucky.map(x=>({at:at(x.p),name:name(x.p),v:x.luck,range:1.96*x.spread,tip:['Aldığı: '+num(x.win,1),'Hak ettiği: '+num(x.expected,1),'Fark: '+sign(x.luck,1),'Olağan aralık: ±'+num(1.96*x.spread,1)]})),{max:lMax,tf:x=>sign(x,1),name:info.luck.t}),rows:[['Oyuncu','Aldığı','Hak ettiği','Şans','z'],lucky.map(x=>[name(x.p),num(x.win,1),num(x.expected,1),sign(x.luck,1),sign(x.z,1)])],take:lucky.some(x=>odd2(x))?name(lucky.find(x=>odd2(x)).p)+' olağan şans aralığının dışında. Evren bir şeyler çeviriyor.':'En şanslı '+name(lucky[0].p)+', en şanssız '+name(lucky.at(-1).p)+'. Ama hepsi olağan sınırlar içinde, şikayet reddedildi.'})
   const risk=P.map(p=>{const x=m.list.filter(r=>r.p===p).map(r=>r.fair);return {p,n:x.length,v:mean(x),sd:Math.sqrt(S.variance(x))}}), fewest=Math.min(...risk.map(x=>x.n)), sds=risk.map(x=>x.sd), vMax=Math.max(.2,...risk.map(x=>Math.abs(x.v)))*1.4
   add('risk',{sub:'Yukarı: getiri. Sağa: oynaklık.',need:[fewest,4,'skor (herkes için)'],draw:w=>dots(w,risk.map(x=>({at:at(x.p),name:name(x.p),x:x.sd,y:x.v,tip:['Ortalama: '+sign(x.v),'Oynaklık: '+num(x.sd),'Sharpe: '+sign(x.sd?x.v/x.sd:0)]})),{x:[Math.max(0,Math.min(...sds)-.12),Math.max(...sds)+.12],y:[-vMax,vMax],xf:x=>num(x,1),yf:axis,xl:'Oynaklık (standart sapma)',yl:'Ortalama performans',name:info.risk.t,under:c=>c.g.append(guide(c.g,c.l,c.Y(0),w-c.r,c.Y(0)))}),rows:[['Oyuncu','Ortalama','Oynaklık','Sharpe'],risk.map(x=>[name(x.p),sign(x.v),num(x.sd),sign(x.sd?x.v/x.sd:0)])],take:(()=>{const x=[...risk].sort((a,b)=>b.v/(b.sd||1)-a.v/(a.sd||1))[0], y=[...risk].sort((a,b)=>b.sd-a.sd)[0];return 'Riske göre en iyi getiri '+name(x.p)+'. En çok dalgalanan '+name(y.p)+'.'})()})
   const steps=P.map(p=>m.list.filter(r=>r.p===p).map(r=>r.share).sort((a,b)=>a-b))
@@ -472,12 +473,12 @@ function paint(root,k,{src,m}){
 
   // IX
   part('IX','Kayıtlar')
-  const odd=S.surprises(m,skill,bt)
+  const odd=S.surprises(m,skill)
   add('records',{wide:true,sub:'Modelin gözünün açıldığı anlar',draw:()=>{
     const title=t=>{const e=h('h5',{},t);e.style.cssText='';e.style.margin='12px 0 2px';e.style.fontSize='13px';return e}, line=x=>[name(x.r.p),game(x.r.g),date(x.r.d),sign(x.z,1)+' σ']
-    return h('div',{},title('🌟 Beklenenin en üstünde'),table(['Oyuncu','Oyun','Gün','Sapma'],odd.best.map(line)),title('💥 Beklenenin en altında'),table(['Oyuncu','Oyun','Gün','Sapma'],odd.worst.map(line)),title('🎲 En büyük sürprizler'),table(['Kazanan','Kaybeden','Oyun','Gün','Olasılık','Bit'],odd.upsets.map(u=>[name(u.a.p),name(u.b.p),game(u.c.g),date(u.c.d),pct(u.p),num(-Math.log2(u.p),1)])))
+    return h('div',{},title('🌟 Beklenenin en üstünde'),table(['Oyuncu','Oyun','Gün','Sapma'],odd.best.map(line)),title('💥 Beklenenin en altında'),table(['Oyuncu','Oyun','Gün','Sapma'],odd.worst.map(line)),title('🎲 En büyük sürprizler'),table(['Kim kimi geçti?','Olasılık','Bit'],odd.upsets.map(u=>[h('span',{},name(u.a.p)+' > '+name(u.b.p),h('small',{},game(u.c.g)+' • '+versus(u)+' • '+date(u.c.d))),pct(u.p,1),num(-Math.log2(u.p),1)])))
   },take:odd.best.length?'Şimdiye kadarki en sıra dışı performans: '+name(odd.best[0].r.p)+', '+game(odd.best[0].r.g)+', '+date(odd.best[0].r.d,{day:'numeric',month:'long'})+'.':''})
-  root.append(h('div',{className:'lab-end'},h('p',{},h('b',{},'Quod erat demonstrandum ∎')),h('p',{},'Hesapların tamamı bu cihazda yapıldı. Bugün skorunu girmediğin oyunlar burada da kilitli.')))
+  root.append(h('div',{className:'lab-end'},h('p',{},h('b',{},'Quod erat demonstrandum ∎')),h('p',{},'Hesapların tamamı bu cihazda yapıldı. Bugün skorunu girmediğin oyunlar burada da kilitli.'),unclear.length&&h('p',{},'Çoğun mu azın mı kazandığı belli olmadığı için sayılmayan: '+unclear.map(g=>src.names.get(g.id)||'Oyun '+g.id).join(', ')+'.')))
 
   let width=0
   const drawAll=()=>{if(!root.isConnected||!root.clientWidth||root.clientWidth===width)return;width=root.clientWidth;stopWalk?.();hideTip();for(const c of cards){const w=Math.floor(c.plot.clientWidth);if(w)c.plot.replaceChildren(c.draw(w))}}
