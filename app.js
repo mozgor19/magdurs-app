@@ -10,7 +10,18 @@ const games = [
 ]
 // The local Python server only knows the first four.
 if(!companion)games.length=4
-$('heads').replaceChildren(...['Oyuncu',...games.map(g=>g[0])].map(name=>Object.assign(document.createElement('th'),{textContent:name})))
+games.forEach((g,i)=>g.id=i)
+const builtin=games.length
+// After the built-in games come the ones the group added by link: same shape, plus how their result is ranked.
+function setGames(list=[]){
+  games.length=builtin
+  for(const g of list){
+    if(!/^https?:\/\//.test(g.url))continue
+    let lang=''
+    try{if(g.lang)lang=new Intl.DisplayNames('tr',{type:'language'}).of(g.lang)}catch{}
+    games.push(Object.assign([g.title,g.url,lang],{id:g.id,lower:g.lower,by:g.by,mine:g.mine,site:new URL(g.url).hostname.replace(/^www\./,'')}))
+  }
+}
 const units=['','','m','m','puan','blok']
 // These two sites allow being shown inside another page.
 const framed=[0,4]
@@ -35,7 +46,17 @@ function handleIncoming(){
 // Taken from the games' own share code: "Wordle Türkçe 1234 4/6", "Wordle 1,643 4/6*", "Krillion #163 🦐", "Nadidle #7 · 440 puan · 4.400 m",
 // "Size It Up #58 … Score: 412/500" with five rows, "Minellion #49 … 87 blocks · Y -23 (Deepslate)" with one.
 const labels=[/wordle[\s-]*(?:tr\b|türkçe|turkce)|wordleturkce\.bundle/i,/wordle[\s-]*en\b|nytimes\.com|wordle\s+[\d.,]+\s+[1-6X]\s*\/\s*6/i,/\bkrillion\b/i,/\bnadidle\b/i,/\bsize it up\b|magnitudle\.com/i,/\bminellion\b/i].slice(0,games.length)
-const gamesIn=text=>labels.map((re,i)=>re.test(text.normalize('NFC'))?i:-1).filter(i=>i>=0)
+function gamesIn(raw){
+  const text=raw.normalize('NFC'), low=text.toLocaleLowerCase('tr-TR')
+  const word=t=>new RegExp('(?<![\\p{L}\\p{N}])'+t.toLocaleLowerCase('tr-TR').replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\p{L}\\p{N}])','u')
+  const own=games.map((g,i)=>i).slice(builtin).filter(i=>word(games[i][0]).test(low)||low.includes(games[i].site))
+  // "Wordle Deutsch 12 4/6" is that game, not the Wordle its name contains.
+  const all=[...labels.map((re,i)=>re.test(text)?i:-1).filter(i=>i>=0&&!own.some(o=>/wordle/i.test(games[o][0])&&i<2||games[o][0].toLowerCase().includes(games[i][0].toLowerCase()))),...own]
+  if(all.length<2||!own.length)return all
+  // A text may mention another game further down. The one in its first line counts.
+  const top=low.trim().split('\n')[0], first=all.filter(i=>word(games[i][0]).test(top))
+  return first.length===1?first:all
+}
 const savedNote=()=>signedIn&&known().length>1?'Sonuç bütün gruplarına kaydedildi.':'Sonuç kaydedildi.'
 // The same sites have extra puzzles that are not the daily one everybody plays.
 const extraPuzzle=text=>/\b(?:minellion|size it up)\s+unlimited\b|\bsize it up:/i.test(text)
@@ -44,9 +65,28 @@ function unread(text){
   const seen=text.trim().replace(/\s+/g,' ')
   return seen?'Bu metinde skor bulamadım: “'+seen.slice(0,60)+(seen.length>60?'…':'')+'”. Skoru elle girebilirsin.':'Panoda metin yok. Oyunda önce sonucu kopyala.'
 }
+// Arrows and check marks are drawn as text without this sign.
+const pretty=grid=>grid.replace(/[↔-↙☑✔✖❤⬅-⬇➡]/gu,'$&\uFE0F')
+// Every tile gets the same width and the numbers a column of their own, so the rows stand exactly under each other.
+function drawGrid(box,grid){
+  box.classList.add('grid')
+  box.replaceChildren()
+  grid.split('\n').forEach((line,n)=>{
+    if(n)box.append('\n')
+    const [,cells,rest]=line.match(/^(\S*)(.*)$/)
+    for(const c of cells)box.append(Object.assign(document.createElement('span'),{textContent:pretty(c)}))
+    if(rest)box.append(Object.assign(document.createElement('em'),{textContent:rest}))
+  })
+  return box
+}
 // The emoji rows of a share text, or '' when they are missing or do not fit the score.
 const tiles=['🟩🟨⬛⬜🟧🟦','🟩🟨⬛⬜🟧🟦','🫧🤡🐟🦑🏮🌟⬛','⬜🟫🟦🟥🟪🧿⬛','🟥⬜','🟧🟪🟦🟨⬜🟫⬛']
 function gridIn(i,text,score){
+  if(i>=builtin){
+    const rows=text.replace(/[\uFE0F\u20E3]/g,'').split(/\r?\n/).map(line=>line.trim().replace(/(?<=\p{Extended_Pictographic})\s+(?=\p{Extended_Pictographic})/gu,''))
+      .filter(line=>/^\p{Extended_Pictographic}{1,12}(?: \d{1,3}%?)?$/u.test(line))
+    return score?rows.slice(0,10).join('\n'):''
+  }
   const rows=text.replace(/\uFE0F/g,'').match(new RegExp('['+tiles[i]+']{'+(i<2||i===4?5:7)+'}'+(i===4?' (?:100|[1-9]?\\d)(?!\\d)':''),'gu'))||[]
   return score&&rows.length===(i<2?Number(score[0])||6:i===4?5:1)?rows.join('\n'):''
 }
@@ -61,8 +101,9 @@ function review(raw){
     return
   }
   const matches=gamesIn(text)
-  const candidates=games.map((_,i)=>cleanScore(i,parse(i,text)))
   const chosen=matches.length===1?matches[0]:-1
+  // Added games read almost any number, so they only take part when the text names them.
+  const candidates=games.map((_,i)=>i<builtin||i===chosen?cleanScore(i,parse(i,text)):'')
   if(matches.length>1||!candidates.some(Boolean)||chosen>=0&&!candidates[chosen]){
     pasteBox(matches.length>1?'Bu metinde birden fazla oyun var. Tek tek yapıştır.':unread(text))
     return
@@ -78,7 +119,7 @@ function review(raw){
     const i=select.value
     $('suggestion').value=candidates[i]||''
     $('accept').disabled=!candidates[i]
-    $('content').querySelector('.grid').textContent=rows[i]||''
+    drawGrid($('content').querySelector('.grid'),rows[i]||'')
     $('replace').textContent=me.scores[i]?'Bu oyunun mevcut sonucu güncellenecek.':''
   }
   if(chosen>=0)select.value=String(chosen)
@@ -87,7 +128,7 @@ function review(raw){
   $('content').querySelector('form').onsubmit=async e=>{
     e.preventDefault()
     const i=select.value
-    if(i!==''&&candidates[i]&&await sync({game:Number(i),score:candidates[i],grid:rows[i]})){
+    if(i!==''&&candidates[i]&&await sync({game:games[i].id,score:candidates[i],grid:rows[i]})){
       $('modal').close()
       notice(savedNote())
     }
@@ -127,7 +168,7 @@ const dates=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Istanbul'})
 const today=()=>dates.format(new Date())
 // The server says when its calendar starts.
 let since='2000-01-01'
-let current=today(),day=current,players=[],ideas=[],me,seq=0,timer
+let current=today(),day=current,players=[],ideas=[],me,seq=0,timer,outcome,returning=null
 const label=()=>new Date(day+'T12:00Z').toLocaleDateString('tr-TR',{day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Istanbul'})
 function notice(message){
   $('toast').textContent=message
@@ -242,7 +283,7 @@ async function sync(change={},wait=false){
   writing=action!=='read'
   const controller=new AbortController()
   if(!writing)live=controller
-  const timeout=setTimeout(()=>controller.abort(),wait&&!shortPoll?27000:10000)
+  const timeout=setTimeout(()=>controller.abort(),wait&&!shortPoll?27000:action==='suggest'||action==='adopt'?20000:10000)
   let again=0
   try{
     const res=await fetch('/api',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},
@@ -251,7 +292,7 @@ async function sync(change={},wait=false){
     if(request!==seq)return false
     if(res.status===403){
       const was=member
-      member=false;me=null;admin=false;players=[];ideas=[];version='';ready=true
+      member=false;me=null;admin=false;players=[];ideas=[];setGames();version='';ready=true
       if(was)$('modal').close()
       render()
       if(action!=='read'||was)throw Error(data)
@@ -259,6 +300,7 @@ async function sync(change={},wait=false){
     }
     if(!res.ok)throw Error(data)
     shortPoll=data.poll===true
+    outcome=data.outcome
     quiet=wait&&data.unchanged?Math.min(4,quiet+1):0
     if(!wait)lastTouch=Date.now()
     const redraw=!wait||data.version!==version
@@ -266,13 +308,23 @@ async function sync(change={},wait=false){
     version=data.version;since=data.since||since;admin=data.admin;title=data.title
     if(redraw){
       ideas=data.suggestions||[]
-      players=data.players.map(p=>({...p,scores:p.scores.map((v,i)=>cleanScore(i,v)),grids:p.grids||[]}))
+      setGames(data.games)
+      players=data.players.map(p=>{
+        const added=games.slice(builtin).map(g=>p.extra?.[g.id]||{score:'',grid:'',played:false})
+        return {...p,scores:[...p.scores,...added.map(x=>x.score)].map((v,i)=>cleanScore(i,v)),grids:[...p.grids||[],...added.map(x=>x.grid)],
+          played:p.played&&[...p.played,...added.map(x=>x.played)]}
+      })
       me=players.find(p=>p.me)
       remember()
       render()
     }
     status(shortPoll?'Eşitlendi':'Canlı',true)
     handleIncoming()
+    if(returning!==null&&me&&!$('modal').open){
+      const i=games.findIndex(g=>g.id===returning)
+      returning=null
+      if(i>=0)edit(i)
+    }
     // Members from before accounts are asked once per visit. Their group keeps working meanwhile.
     if(companion&&!signedIn&&!$('modal').open&&!sessionStorage.asked){
       sessionStorage.asked='1'
@@ -403,9 +455,10 @@ function drawStats(){
     return e
   }
   function board(name,rows,i){
-    const {sorted,first}=ranking(rows,i<2)
+    const {sorted,first}=ranking(rows,i!==undefined&&lowWins(i))
+    if(i>=builtin&&!sorted.length)return
     const box=add($('boards'),'section','board')
-    if(i!==undefined)box.dataset.game=i
+    if(i!==undefined)box.dataset.game=i<6?i:'x'+i%6
     add(box,'h2','',name)
     add(box,'p','first','👑 '+(range==='week'?'Haftanın lideri: ':'Genel lider: ')+(first.map(r=>r.name).join(', ')||'—'))
     if(!sorted.length){add(box,'p','','Henüz sonuç yok.');return}
@@ -413,13 +466,15 @@ function drawStats(){
       const row=add(box,'div','rank'+(r.me?' self':''))
       add(row,'strong','',r.name+(r.me?' (sen)':''))
       add(row,'span','',r.wins+' birincilik')
-      if(i!==undefined)add(row,'span','','Ort. '+r.average.toLocaleString('tr-TR',{maximumFractionDigits:i<2?1:0})+(i<2?'':' '+units[i]))
+      if(i!==undefined&&r.average!==null)add(row,'span','','Ort. '+r.average.toLocaleString('tr-TR',{maximumFractionDigits:i<2||i>=builtin&&r.average<1000?1:0})+(units[i]?' '+units[i]:''))
       add(row,'span','',r.played+(i===undefined?' oyun':' gün'))
     }
   }
   const sum=(list,k)=>list.reduce((n,x)=>n+x[k],0)
-  board('Bütün oyunlar',stats.players.map(p=>({name:p.name,me:p.me,wins:sum(p[range],'wins'),played:sum(p[range],'played'),average:null})))
-  games.forEach(([name],i)=>board(name,stats.players.map(p=>({name:p.name,me:p.me,...p[range][i]})),i))
+  const none={wins:0,played:0,average:null}
+  const of=p=>games.map((g,i)=>(i<builtin?p[range][i]:p.extra?.[g.id]?.[range])||none)
+  board('Bütün oyunlar',stats.players.map(p=>({name:p.name,me:p.me,wins:sum(of(p),'wins'),played:sum(of(p),'played'),average:null})))
+  games.forEach(([name],i)=>board(name,stats.players.map(p=>({name:p.name,me:p.me,...of(p)[i]})),i))
   add($('boards'),'p','','Lider, en çok gün birinci olandır. Oyunlarda eşitlik olursa ortalamaya bakılır. Bilinemeyen Wordle 7 deneme sayılır. Bugün skorunu girmediğin oyun, sen girene kadar hesaba katılmaz.')
 }
 
@@ -432,9 +487,20 @@ function art(i){
   '<g transform="rotate(-12 75 65)"><path d="M62 48V24h22v10H73v14M45 61 20 46v40l25-13" fill="#ff865d"/><rect x="33" y="41" width="100" height="55" rx="28" fill="#ffce51"/><circle cx="98" cy="68" r="21" fill="#fff"/><circle cx="98" cy="68" r="14" fill="#55b9ef"/><path d="m93 66 5-5" stroke="white"/><path d="M48 63h12m-12 9h12"/></g><circle cx="134" cy="31" r="6" fill="white"/>':
   '<path fill="#ff8b84" d="M38 66Q32 20 75 20T112 66Q126 82 135 67Q143 90 115 91Q124 113 99 101L87 90Q76 121 64 92Q33 119 37 90Q9 93 15 70Q28 82 38 66Z"/><path d="M57 50v9m34-9v9" stroke-width="6"/><path d="M67 63q7 10 14 0"/><path d="M51 40q5-8 16-9" stroke="#ffe9d4" stroke-width="5"/>'}</svg>`
 }
+const lowWins=i=>i<2||i>=builtin&&games[i].lower===1
+const number=n=>Number(n).toLocaleString('tr-TR',{maximumFractionDigits:2})
+// "38123/50000" is easier to read as "38.123/50.000".
+const nice=(i,v)=>i<builtin?v:v.split('/').map(x=>x==='X'?x:number(x)).join('/')
+// In the table the unit stands once, under the game's name.
+const brief=(i,v)=>i<2?v:i<builtin?number(parseInt(v,10)):/\/\d{3,}$/.test(v)?nice(i,v.split('/')[0]):nice(i,v)
+function unitOf(i,list){
+  if(i<builtin)return ['deneme','deneme','metre','metre','puan','blok'][i]
+  const outof=list.map(p=>p.scores[i]?.match(/\/(\d{3,})$/)?.[1]).find(Boolean)
+  return outof?number(outof)+' üzerinden':games[i].lower===1?'az olan kazanır':games[i].lower===0?'çok olan kazanır':''
+}
 // Fewest tries in Wordle, deepest dive in the others. A missed Wordle never leads. Ties share the lead.
 function leaders(i,everyone){
-  const rank=v=>!v||v==='X/6'?null:i<2?-Number(v[0]):parseInt(v,10)
+  const rank=v=>!v||v[0]==='X'?null:lowWins(i)?-parseFloat(v):parseFloat(v)
   const ranks=everyone.map(p=>rank(p.scores[i])), best=Math.max(...ranks.filter(n=>n!==null))
   return everyone.filter((p,n)=>ranks[n]===best).map(p=>p.name)
 }
@@ -471,65 +537,144 @@ function render(){
     const score=me?.scores[i]
     const standalone=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches
     const target=standalone?'':' target="_blank"'
-    const open=framed.includes(i)?'<button class="dark">Oyna</button>':'<a'+target+' rel="noopener noreferrer" href="'+url+'">Oyna ↗</a>'
-    card.innerHTML=art(i)+'<small>'+lang+'</small><h2>'+name+'</h2><b></b><p class="leader"></p><div>'+(day===today()?open:'')+'<button>'+(score?'Düzenle':'＋ Sonuç ekle')+'</button></div>'
-    card.querySelector('b').textContent=score||''
+    const open=framed.includes(i)?'<button class="dark">Oyna</button>':'<a'+target+' rel="noopener noreferrer">Oyna ↗</a>'
+    if(i>=builtin){card.className='mini';card.style.background=['#ffe298','#b8dffa','#dbccff','#ffcbc0','#d6e3a5','#bce8cd'][i%6]}
+    card.innerHTML=(i<builtin?art(i):'')+'<small></small><h2></h2><b></b><p class="leader"></p><div>'+(day===today()?open:'')+'<button>'+(score?'Düzenle':i<builtin?'＋ Sonuç ekle':'＋ Ekle')+'</button></div>'
+    card.querySelector('small').textContent=lang
+    card.querySelector('h2').textContent=name
+    card.querySelector('b').textContent=score?nice(i,score):''
     // Without your own score the leader would give the others' results away.
     const names=score?leaders(i,[...players,...local]):[]
     card.querySelector('.leader').textContent=!member?'':!score?'👑 Lider: 🔒':names.length?'👑 Lider: '+names.join(', '):'👑 Lider: —'
     card.querySelector('.leader').title=names.join(', ')
     if(day===today()){
       if(framed.includes(i)) card.querySelector('button').onclick=()=>play(i)
-      else card.querySelector('a').onclick=()=>{
-        edit(i)
-        if(standalone)sessionStorage.setItem('returnGame',JSON.stringify({i,day,hash:location.hash}))
+      else{
+        card.querySelector('a').href=url
+        card.querySelector('a').onclick=()=>{
+          edit(i)
+          if(standalone)sessionStorage.setItem('returnGame',JSON.stringify({i:games[i].id,day,hash:location.hash}))
+        }
       }
     }
     card.querySelector('button:last-child').onclick=()=>me?edit(i):profile(()=>edit(i))
     $('cards').append(card)
   })
-  $('rows').replaceChildren()
-  const list=players.length?players:[{name:'Sen',me:true,scores:[]}]
-  for(const p of [...list,...local]){
-    const row=$('rows').insertRow()
-    if(p.me)row.className='self'
-    if(local.includes(p))row.className='local'
-    row.insertCell().textContent=p.name+(p.me&&players.length?' (sen)':local.includes(p)?' · yerel':'')
-    games.forEach(([name],i)=>{
-      const v=p.scores[i]||'', cell=row.insertCell(), locked=!p.me&&!me?.scores[i]
-      cell.dataset.game=name
-      // Before your own score only this much is known: played or not.
-      const played=local.includes(p)?!!v:p.played?.[i]
-      cell.textContent=!locked?v||'—':played===undefined?'🔒':played?'🔒 Oynadı':'Oynamadı'
-      if(locked)cell.className=played===false?'waiting':'locked'
-      if(locked||!v||!p.grids?.[i])return
-      const grid=document.createElement('pre')
-      grid.className='grid'
-      grid.textContent=p.grids[i]
-      cell.append(grid)
-    })
-  }
+  drawTable(local)
   drawIdeas()
   // Only this player's own scores, never a friend's.
   $('whatsapp').hidden=!me?.scores.some(Boolean)
   // Not wa.me: its redirect turns every emoji into U+FFFD.
   if(me)$('whatsapp').href='https://api.whatsapp.com/send?text='+encodeURIComponent(ownMessage())
   if(!(navigator.standalone===true||matchMedia('(display-mode: standalone)').matches))$('whatsapp').target='_blank'
-  $('hint').textContent='🔒 Kendi sonucunu girince arkadaşlarının skoru açılır. İçe aktarılanlar yalnızca bu tarayıcıda tutulur.'
+  $('hint').textContent='🔒 Kendi sonucunu girince arkadaşlarının skoru açılır. Kareleri görmek için oyunun adına dokun. Sarı olan günün lideri.'
+}
+// One row per game and one column per player, so new games only make the table longer. A tap on a game opens its emoji rows.
+const opened=new Set()
+let allOpen=localStorage.tableOpen==='1'
+function drawTable(local){
+  const list=[...(players.length?players:[{name:'Sen',me:true,scores:[]}]),...local]
+  const make=(tag,cls,text)=>Object.assign(document.createElement(tag),{className:cls||'',textContent:text??''})
+  $('heads').replaceChildren(make('th','','Oyun'),...list.map(p=>{
+    const th=make('th',p.me?'self':''), name=make('span','who',p.me&&players.length?'Sen':p.name)
+    th.scope='col'
+    th.title=p.name
+    th.append(name)
+    if(p.played)th.append(make('small','',p.played.filter(Boolean).length+'/'+games.length))
+    else if(local.includes(p))th.append(make('small','','yerel'))
+    return th
+  }))
+  $('rows').replaceChildren()
+  games.forEach(([name],i)=>{
+    const locked=p=>!p.me&&!me?.scores[i]
+    const best=me?.scores[i]?leaders(i,list):[]
+    const row=$('rows').insertRow(), head=make('th'), button=make('button','',name), open=allOpen?list.some(p=>p.grids?.[i]&&!locked(p)):opened.has(games[i].id)
+    row.dataset.game=name
+    head.scope='row'
+    button.type='button'
+    button.setAttribute('aria-expanded',open)
+    const unit=unitOf(i,list)
+    if(unit)button.append(make('small','',unit))
+    button.onclick=()=>{
+      if(allOpen){
+        // Closing one of all: the others stay open.
+        allOpen=false
+        localStorage.tableOpen='0'
+        for(const b of $('rows').querySelectorAll('[aria-expanded=true]'))opened.add(games.find(g=>g[0]===b.closest('tr').dataset.game).id)
+      }
+      if(open)opened.delete(games[i].id)
+      else opened.add(games[i].id)
+      drawTable(local)
+      $('rows').querySelector('tr[data-game="'+CSS.escape(name)+'"] button')?.focus({preventScroll:true})
+    }
+    head.append(button)
+    row.append(head)
+    for(const p of list){
+      const v=p.scores[i]||'', cell=row.insertCell()
+      cell.dataset.player=p.name
+      if(p.me)cell.className='self'
+      if(!locked(p)){
+        if(v)cell.append(make('span',best.includes(p.name)?'best':'',brief(i,v)))
+        else cell.append(make('span','none','—'))
+        continue
+      }
+      // Before your own score only this much is known: played or not.
+      const played=local.includes(p)?!!v:p.played?.[i]
+      cell.classList.add(played===false?'waiting':'locked')
+      if(played!==false)cell.append(make('span','','🔒'))
+      if(played!==undefined)cell.append(make('small','',played?'oynadı':'oynamadı'))
+    }
+    if(!open)return
+    const detail=$('rows').insertRow(), wide=detail.insertCell(), box=make('div','details')
+    detail.className='open'
+    wide.colSpan=list.length+1
+    wide.append(box)
+    for(const p of list){
+      const v=p.scores[i]
+      if(!v||locked(p))continue
+      const one=make('div'), title=make('strong','',p.me&&players.length?'Sen':p.name)
+      one.append(title,make('span','',(best.includes(p.name)?'👑 ':'')+nice(i,v)))
+      if(p.grids?.[i])one.append(drawGrid(document.createElement('pre'),p.grids[i]))
+      box.append(one)
+    }
+    if(!me?.scores[i])box.append(make('p','','Arkadaşlarının skorunu görmek için önce kendi sonucunu gir.'))
+  })
+  $('unfold').textContent=allOpen?'Kareler ▴':'Kareler ▾'
+  $('unfold').setAttribute('aria-pressed',allOpen)
+  $('unfold').onclick=()=>{
+    allOpen=!allOpen
+    opened.clear()
+    localStorage.tableOpen=allOpen?'1':'0'
+    drawTable(local)
+  }
 }
 // Games suggested by the group. Names and links come from members, so they are only ever set as text.
 function drawIdeas(){
   $('ideas').hidden=!companion||!member
   $('ideaList').replaceChildren()
-  if(!ideas.length)$('ideaList').append(Object.assign(document.createElement('p'),{textContent:'Henüz öneri yok. Sevdiğin bir oyunun linkini gruba bırak.'}))
+  if(!ideas.length)$('ideaList').append(Object.assign(document.createElement('p'),{textContent:'Bekleyen öneri yok. Linkini bıraktığın oyun otomatik olarak yukarıya eklenir.'}))
   for(const idea of ideas){
-    if(!/^https?:\/\//.test(idea.url))continue
-    const row=document.createElement('div'), about=document.createElement('div'), open=document.createElement('a')
+    if(idea.url&&!/^https?:\/\//.test(idea.url))continue
+    const row=document.createElement('div'), about=document.createElement('div'), open=document.createElement(idea.url?'a':'button')
     row.className='idea'
     about.append(Object.assign(document.createElement('strong'),{textContent:idea.title}),
-      Object.assign(document.createElement('small'),{textContent:new URL(idea.url).hostname.replace(/^www\./,'')+' · '+(idea.mine?'sen önerdin':idea.by+' önerdi')}))
-    Object.assign(open,{textContent:'Aç ↗',href:idea.url,target:'_blank',rel:'noopener noreferrer'})
+      Object.assign(document.createElement('small'),{textContent:(idea.url?new URL(idea.url).hostname.replace(/^www\./,'')+' · ':'')+(idea.mine?'sen önerdin':idea.by+' önerdi')+(idea.note?'. '+idea.note:'')}))
+    if(idea.url)Object.assign(open,{textContent:'Aç ↗',href:idea.url,target:'_blank',rel:'noopener noreferrer'})
+    else{
+      open.textContent='Link ekle'
+      open.onclick=()=>suggestBox(idea.title)
+    }
     row.append(about,open)
+    if(idea.url&&admin){
+      const adopt=Object.assign(document.createElement('button'),{textContent:'Yine de ekle'})
+      adopt.setAttribute('aria-label',idea.title+' oyununu gruba ekle')
+      adopt.onclick=async()=>{
+        adopt.disabled=true
+        if(await sync({action:'adopt',id:idea.id}))notice(outcome.added+' oyunlara eklendi.')
+        else adopt.disabled=false
+      }
+      row.append(adopt)
+    }
     if(idea.mine||admin){
       const remove=Object.assign(document.createElement('button'),{textContent:'Sil'})
       remove.setAttribute('aria-label',idea.title+' önerisini sil')
@@ -541,20 +686,36 @@ function drawIdeas(){
     $('ideaList').append(row)
   }
 }
-$('suggest').onclick=()=>{
-  openBox('Oyun öner','<form novalidate><label>Oyunun linki<input id="ideaUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="none" maxlength="300" placeholder="https://…" autofocus></label><label>Oyunun adı (istersen)<input id="ideaTitle" maxlength="40" autocomplete="off"></label><button class="dark">Gruba öner</button></form>')
+$('suggest').onclick=()=>suggestBox()
+function suggestBox(name=''){
+  openBox('Oyun öner','<form novalidate><p>Linkini verirsen oyun kontrol edilip hemen gruba eklenir. Sadece adını yazarsan öneri olarak bekler.</p><label>Oyunun linki<input id="ideaUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="none" maxlength="300" placeholder="https://…" autofocus></label><label>Oyunun adı (link varsa şart değil)<input id="ideaTitle" maxlength="40" autocomplete="off"></label><button class="dark">Gruba öner</button></form>')
+  $('ideaTitle').value=name
+  const button=$('content').querySelector('form button.dark')
   $('content').querySelector('form').onsubmit=async e=>{
     e.preventDefault()
+    if(button.disabled)return
+    $('error').textContent=''
     // A game's share text works too, the link is picked out of it. So does an address without https.
-    const raw=$('ideaUrl').value.trim(), found=raw.match(/https?:\/\/\S+/i)?.[0]||(/^[^\s:\/]+\.[^\s]+$/.test(raw)?'https://'+raw:'')
-    if(!found||!URL.canParse(found)||!new URL(found).hostname.includes('.')){$('error').textContent='Oyunun linkini yapıştır. Örneğin https://minellion.io';return}
-    if(new URL(found).origin===location.origin){$('error').textContent='Bu Mağdurs’un kendi linki. Oyunun linkini yapıştır.';return}
-    if(await sync({action:'suggest',url:found,title:$('ideaTitle').value.trim()})){$('modal').close();notice('Oyun gruba önerildi.')}
+    const raw=$('ideaUrl').value.trim(), title=$('ideaTitle').value.trim(), found=raw.match(/https?:\/\/\S+/i)?.[0]||(/^[^\s:\/]+\.[^\s]+$/.test(raw)?'https://'+raw:'')
+    if(raw||!title){
+      if(!found||!URL.canParse(found)||!new URL(found).hostname.includes('.')){$('error').textContent=raw?'Oyunun linkini yapıştır. Örneğin https://minellion.io':'Oyunun linkini veya adını yaz.';return}
+      if(new URL(found).origin===location.origin){$('error').textContent='Bu Mağdurs’un kendi linki. Oyunun linkini yapıştır.';return}
+    }
+    button.disabled=true
+    button.textContent=found?'Linke bakılıyor…':'Kaydediliyor…'
+    if(await sync({action:'suggest',url:found,title})){
+      $('modal').close()
+      notice(outcome?.added?outcome.added+' oyunlara eklendi 🎉':outcome?.note||'Öneri kaydedildi.')
+    }else if(button.isConnected){
+      button.disabled=false
+      button.textContent='Gruba öner'
+    }
   }
 }
 function openBox(title,html){
   $('error').textContent=''
-  $('content').innerHTML='<h2>'+title+'</h2>'+html
+  $('content').innerHTML='<h2></h2>'+html
+  $('content').querySelector('h2').textContent=title
   for(const input of $('content').querySelectorAll('input[autocomplete$="-password"]')){
     const box=document.createElement('span'), eye=document.createElement('button')
     box.className='secret'
@@ -660,8 +821,31 @@ function profile(after){
 }
 $('profile').onclick=()=>profile()
 
+// Reads the result out of any game's share text: "#Worldle #1234 (26.12.2026) 3/6 (100%)", "TimeGuessr #900 — 38,123/50,000",
+// "Score: 134.6 | Rank: 1,234/5,678", "#travle #741 +2 (1 hint)", "in 45 guesses", "0:45". A leading + means the smallest wins.
+function anyScore(value){
+  const text=value.slice(0,4096).replace(/https?:\/\/\S+/g,' ').replace(/\d\uFE0F?\u20E3/g,' ').replace(/(?<!\d)\d{1,4}[.\/-]\d{1,2}[.\/-]\d{1,4}(?!\d)/g,' ')
+    .replace(/#\s*\d[\d.,]*/g,' ').replace(/\d+(?:[.,]\d+)?\s*%/g,' ')
+  const n='\\d(?:[\\d.,]*\\d)?', hit=re=>text.match(new RegExp(re,'iu'))
+  let m=hit('(?<!\\p{L})(?:score|skor\\p{L}*|puan\\p{L}*|total|toplam|sonuç)\\s*[:=]?\\s*('+n+'(?:\\s*/\\s*'+n+')?)')
+  if(m)return m[1]
+  m=hit('(?<![\\p{L}\\d.,])(X|'+n+')\\s*/\\s*('+n+')(?!\\d)')
+  if(m)return m[1]+'/'+m[2]
+  m=hit('(?<!\\S)\\+\\s?('+n+')(?!\\d)')
+  if(m)return '+'+m[1]
+  if(hit('\\(\\d+ away\\)'))return 'X'
+  m=hit('('+n+')\\s*(?:guess|tries|attempt|move|mistake|tahmin|deneme|hamle)')
+  if(m)return '+'+m[1]
+  m=hit('('+n+')\\s*(?:points?|pts?|puan)(?!\\p{L})')
+  if(m)return m[1]
+  m=hit('(?<!\\d)\\d{1,2}(?::\\d\\d){1,2}(?!\\d)')
+  if(m)return m[0]
+  const rest=text.match(new RegExp(n,'g'))||[]
+  return rest.length===1?rest[0]:''
+}
 function parse(i,value){
   if(value.includes('Mağdurs •'))return ''
+  if(i>=builtin)return cleanScore(i,value)||anyScore(value)
   if(i>3){
     if(extraPuzzle(value))return ''
     const hits=[...value.matchAll(i===4?/(?:^|\s)(\d{1,3})\s*\/\s*500(?!\d)/g:/(?:^|\s)(\d{1,3})\s*(?:blocks?|blok)\b/ig)]
@@ -695,7 +879,7 @@ function parse(i,value){
   return depth?depth[0].trim():/^\d+(?:[.,]\d+)*(?:\s*(?:puan|points?))?$/i.test(value.trim())?value.trim():''
 }
 function edit(i,pending=''){
-  const old=me?.scores[i]||''
+  const old=me?.scores[i]||'', id=games[i].id, custom=i>=builtin
   // Nadidle only shares straight to WhatsApp, there is no text to copy.
   const depthOnly=i===3
   // Rows belong to one exact score. Changing the score by hand drops them.
@@ -706,9 +890,17 @@ function edit(i,pending=''){
     preview()
   }
   function preview(){
-    $('content').querySelector('.grid').textContent=grid&&cleanScore(i,$('score').value+(depthOnly?' m':''))===gridScore?grid:''
+    drawGrid($('content').querySelector('.grid'),grid&&cleanScore(i,$('score').value+(depthOnly?' m':''))===gridScore?grid:'')
   }
-  openBox(games[i][0]+' sonucu','<form>'+(depthOnly?'':'<label>Paylaşım metnini yapıştır<textarea id="paste" rows="3" placeholder="Oyundan kopyaladığın metin"></textarea></label>')+'<label>'+(depthOnly?'Kaç metre?':'Sonuç')+(i<2?'<select id="score" required><option value="">Deneme sayısı</option>'+[1,2,3,4,5,6,'X'].map(n=>'<option>'+n+'/6</option>').join('')+'</select>':depthOnly?'<input id="score" required maxlength="8" inputmode="numeric" autocomplete="off" placeholder="350" autofocus>':'<input id="score" required  '+(i>3?'inputmode="numeric" ':'')+'placeholder="Örneğin '+(i===4?412:i===5?87:375)+'">')+'</label><p>'+(depthOnly?'Oyun sonunda indiğin derinliği yaz. 1 puan = 10 m. WhatsApp’a gönderdiğin Nadidle mesajını da buraya yapıştırabilirsin.':i===4?'Beş turun toplam puanını yaz (en fazla 500) veya metni yapıştır. Metinle renkli kareler de görünür.':i===5?'Kaç blok kazdığını yaz veya metni yapıştır. Metinle renkli kareler de görünür.':i===2?'Oyundaki puanını yaz veya metni yapıştır. Tabloda metre olarak görünür: 1 puan = 10 m.':'Metni yapıştırırsan renkli kareler de tabloda görünür.')+'</p><pre class="grid"></pre><button class="dark">Kaydet</button> '+(old?'<button type="button" id="remove">Sil</button>':'')+'</form>')
+  openBox(games[i][0]+' sonucu','<form>'+(depthOnly?'':'<label>Paylaşım metnini yapıştır<textarea id="paste" rows="3" placeholder="Oyundan kopyaladığın metin"></textarea></label>')+'<label>'+(depthOnly?'Kaç metre?':'Sonuç')+(i<2?'<select id="score" required><option value="">Deneme sayısı</option>'+[1,2,3,4,5,6,'X'].map(n=>'<option>'+n+'/6</option>').join('')+'</select>':depthOnly?'<input id="score" required maxlength="8" inputmode="numeric" autocomplete="off" placeholder="350" autofocus>':'<input id="score" required  '+(i>3&&!custom?'inputmode="numeric" ':'')+'placeholder="Örneğin '+(custom?'4/6 veya 1250':i===4?412:i===5?87:375)+'">')+'</label><p>'+(depthOnly?'Oyun sonunda indiğin derinliği yaz. 1 puan = 10 m. WhatsApp’a gönderdiğin Nadidle mesajını da buraya yapıştırabilirsin.':i===4?'Beş turun toplam puanını yaz (en fazla 500) veya metni yapıştır. Metinle renkli kareler de görünür.':i===5?'Kaç blok kazdığını yaz veya metni yapıştır. Metinle renkli kareler de görünür.':i===2?'Oyundaki puanını yaz veya metni yapıştır. Tabloda metre olarak görünür: 1 puan = 10 m.':custom?'Metni yapıştır, sonuç kendiliğinden okunur. Okunmazsa elle yaz: 4/6, X/6, 1250 gibi.':'Metni yapıştırırsan renkli kareler de tabloda görünür.')+'</p><pre class="grid"></pre><button class="dark">Kaydet</button> '+(old?'<button type="button" id="remove">Sil</button>':'')+'</form>'
+    +(custom&&(games[i].mine||admin)?'<details><summary>Oyun ayarları</summary><label>Kim kazanır?<select id="lower"><option value="" hidden>İlk sonuçla belli olur</option><option value="1">En az olan (deneme, hamle, süre)</option><option value="0">En çok olan (puan)</option></select></label><button type="button" id="drop">Oyunu gruptan çıkar</button></details>':''))
+  if($('lower')){
+    $('lower').value=games[i].lower===null?'':String(games[i].lower)
+    $('lower').onchange=async()=>{if(await sync({action:'tune',game:id,lower:Number($('lower').value)}))notice('Kaydedildi.')}
+    $('drop').onclick=async()=>{
+      if(confirm('Oyun bu gruptan çıkarılsın mı? Aynı linkle geri eklersen sonuçları da geri gelir.')&&await sync({action:'drop',game:id})){$('modal').close();notice('Oyun gruptan çıkarıldı.')}
+    }
+  }
   $('score').value=depthOnly?(pending||old).replace(/ m$/,''):pending||old
   $('score').oninput=preview
   preview()
@@ -756,10 +948,10 @@ function edit(i,pending=''){
       keep(score)
       score=gridScore
     }
-    if(score&&!cleanScore(i,score)){ $('error').textContent=i===4?'Puanını yaz. Örneğin 412 (en fazla 500).':i===5?'Kazdığın blok sayısını yaz. Örneğin 87 (en fazla 210).':i===2?'Puanını yaz. Örneğin 375 (en fazla 700).':'Geçerli bir sonuç gir. Örneğin 350.';return }
+    if(score&&!cleanScore(i,score)){ $('error').textContent=i===4?'Puanını yaz. Örneğin 412 (en fazla 500).':i===5?'Kazdığın blok sayısını yaz. Örneğin 87 (en fazla 210).':custom?'Sonucu 4/6, X/6 veya 1250 gibi yaz.':i===2?'Puanını yaz. Örneğin 375 (en fazla 700).':'Geçerli bir sonuç gir. Örneğin 350.';return }
     if(!me)return profile(()=>edit(i,score))
     const value=cleanScore(i,score)
-    if(await sync({game:i,score:value,grid:value===gridScore?grid:''})){
+    if(await sync({game:id,score:value,grid:value===gridScore?grid:''})){
       $('modal').close()
       notice(score?savedNote():signedIn&&known().length>1?'Sonuç bütün gruplarından silindi.':'Sonuç silindi')
     }
@@ -791,7 +983,8 @@ $('share').onclick=()=>{
   if(!validName(me.name))return profile(()=>$('share').click())
   shareBox('Sonuçları paylaş',ownMessage(),'Bütün oyunlar tek mesajda')
 }
-const ownMessage=()=>('Mağdurs • '+day+'\n'+me.name+'\n\n'+games.map(([name],i)=>name+'  '+(me.scores[i]||'—')+(me.scores[i]&&me.grids?.[i]?'\n'+me.grids[i]+'\n':'')).join('\n')).trimEnd()
+// The built-in games always stand in the message. Of the added ones only those played, or it would be mostly dashes.
+const ownMessage=()=>('Mağdurs • '+day+'\n'+me.name+'\n\n'+games.map(([name],i)=>me.scores[i]||i<builtin?name+'  '+(nice(i,me.scores[i]||'')||'—')+(me.scores[i]&&me.grids?.[i]?'\n'+pretty(me.grids[i])+'\n':''):null).filter(x=>x!==null).join('\n')).trimEnd()
 function move(n){
   if(writing)return
   const d=new Date(day+'T12:00Z')
@@ -809,6 +1002,16 @@ $('refresh').onclick=()=>sync()
 function cleanScore(i,raw){
   const text=String(raw??'').trim()
   if(i<2) return /^[1-6X]\/6$/.test(text)?text:''
+  if(i>=builtin){
+    const clock=text.match(/^\+?(?:(\d{1,2}):)?(\d{1,2}):(\d\d)$/)
+    if(clock)return '+'+((Number(clock[1]||0)*60+Number(clock[2]))*60+Number(clock[3]))
+    const m=text.match(/^(?:(x)|(\+)?(\d(?:[\d.,]*\d)?))(?:\s*\/\s*(\d(?:[\d.,]*\d)?))?(?:\s*(?:puan|points?|pts?))?$/i)
+    // 38,123 and 38.123 are thousands, 134.6 and 134,6 are not.
+    const plain=v=>{const n=/^\d{1,3}(?:[.,]\d{3})+$/.test(v)?v.replace(/[.,]/g,''):v.replace(',','.');return /^\d{1,7}(?:\.\d{1,2})?$/.test(n)?String(Number(n)):''}
+    if(!m)return ''
+    const won=m[1]?'X':plain(m[3]), outof=m[4]?plain(m[4]):''
+    return won&&(!m[4]||/^[1-9]\d*$/.test(outof))?(m[2]||'')+won+(outof?'/'+outof:''):''
+  }
   if(i>3){
     const n=text.match(i===4?/^(\d{1,3})\s*(?:\/\s*500|puan|points?)?$/i:/^(\d{1,3})\s*(?:blok|blocks?)?$/i)
     return n&&Number(n[1])<=(i===4?500:210)?Number(n[1])+' '+units[i]:''
@@ -827,13 +1030,14 @@ function friends(d){
 }
 function decodeGroup(raw){
   // Emoji rows are for people, the import reads the score lines.
+  // Added games follow the built-in ones and differ between groups, so they stay out.
   const lines=raw.trim().split(/\r?\n/).filter(s=>s.trim()&&!/^[\p{Extended_Pictographic}\uFE0F\s]+(?: \d{1,3})?$/u.test(s))
   if(raw.length>4096)throw Error()
   const date=lines[0]?.match(/^Mağdurs • (\d{4}-\d\d-\d\d)$/)?.[1]
   const name=lines[1]?.trim()
   if(!date||date>today()||date<since||dates.format(new Date(date+'T12:00Z'))!==date||
-    !name||!validName(name)||![6,2+games.length].includes(lines.length)||keyName(name)===keyName(me.name))throw Error()
-  const scores=games.map(([title],i)=>{
+    !name||!validName(name)||!(lines.length===6||lines.length===2+builtin||builtin===6&&lines.length>8)||keyName(name)===keyName(me.name))throw Error()
+  const scores=games.slice(0,builtin).map(([title],i)=>{
     const line=lines[i+2]
     // Messages from before the last two games end at the fourth.
     if(line===undefined)return ''
@@ -864,7 +1068,7 @@ function importBox(initial=''){
       $('confirm').onclick=async()=>{
         const all=friends(date)
         let player=all.find(match)
-        if(!player){player={name,scores:games.map(()=>'')};all.push(player)}
+        if(!player){player={name,scores:games.slice(0,builtin).map(()=>'')};all.push(player)}
         scores.forEach((s,i)=>{if(s)player.scores[i]=s})
         try{localStorage.setItem(friendsKey(date),JSON.stringify(all))}
         catch{$('error').textContent='Tarayıcıya kaydedilemedi.';return}
@@ -912,5 +1116,9 @@ window.addEventListener('pageshow',()=>{
   if(!saved)return
   sessionStorage.removeItem('returnGame')
   const back=JSON.parse(saved)
-  if(back.hash===location.hash&&back.day===today()&&games[back.i]&&!$('modal').open)edit(back.i)
+  if(back.hash!==location.hash||back.day!==today()||$('modal').open)return
+  const i=games.findIndex(g=>g.id===back.i)
+  if(i>=0)edit(i)
+  // Added games are only known after the first answer of the server.
+  else returning=back.i
 })

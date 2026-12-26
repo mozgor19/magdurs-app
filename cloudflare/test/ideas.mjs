@@ -14,7 +14,7 @@ await post(a,'create',{title:'Deneme'})
 for(const t of [b,c])await post(t,'join',{invite:(await post(a,'invite')).invite})
 const before=(await post(a,'read')).version
 let r=await post(b,'suggest',{url:'https://example.com/oyun?a=1',title:'  Güzel   Oyun '})
-assert.deepEqual(r.suggestions.map(({id,...s})=>s),[{title:'Güzel Oyun',url:'https://example.com/oyun?a=1',by:'Bora',mine:true}])
+assert.deepEqual(r.suggestions.map(({id,...s})=>s),[{title:'Güzel Oyun',url:'https://example.com/oyun?a=1',note:'Site açılamadı, oyun otomatik eklenmedi.',by:'Bora',mine:true}])
 assert.notEqual((await post(a,'read',{wait:before})).version,before)
 assert.match(await post(a,'suggest',{url:'https://example.com/oyun?a=1'},409),/zaten önerilmiş/)
 r=await post(a,'suggest',{url:'http://www.ornek.org/'});assert.deepEqual([r.suggestions[0].title,r.suggestions[0].by],['ornek.org','Ada'])
@@ -59,7 +59,7 @@ try{
  if(process.env.SHOTS){await p.waitForTimeout(3700);await p.locator('#ideas').scrollIntoViewIfNeeded();await p.screenshot({path:process.env.SHOTS+'/30-oneri.png',fullPage:true});await p.click('#suggest');await p.waitForTimeout(150);await p.screenshot({path:process.env.SHOTS+'/31-oneri-kutu.png'});await p.click('#close')}
  await p.click('#tabStats');assert.equal(await p.isVisible('#ideas'),false)
  // The owner may delete everyone's.
- const o=await open({viewport:{width:1280,height:850}},a,'Ada');await o.waitForSelector('.idea:has-text("Bora önerdi")');assert.equal(await o.locator('.idea button').count(),2)
+ const o=await open({viewport:{width:1280,height:850}},a,'Ada');await o.waitForSelector('.idea:has-text("Bora önerdi")');assert.equal(await o.locator('.idea button:text-is("Sil")').count(),2)
  assert.deepEqual(errors,[])
  console.log('OK suggestion section: add, wrong input, text only, delete, phone width')
 }finally{await browser.close()}

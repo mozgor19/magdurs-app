@@ -4,7 +4,7 @@ set -u
 cd "$(dirname "$0")/.."
 node stage.mjs || exit 1
 work=$(mktemp -d); pids=()
-printf 'INSTANCE_SECRET=%s\nFIRST_DAY=2026-01-01\n' "$(openssl rand -hex 32)" > "$work/vars"
+printf 'INSTANCE_SECRET=%s\nFIRST_DAY=2026-01-01\nTEST_PAGES=http://127.0.0.1:8899\n' "$(openssl rand -hex 32)" > "$work/vars"
 one(){
  local name=$1 port=$2 dir=$work/$1 rc=1 dev
  mkdir "$dir"
@@ -22,6 +22,6 @@ one(){
  return $rc
 }
 port=8801; bad=0
-for t in ${@:-smoke poll scenario login shared stats ideas}; do one $t $port & pids+=($!); port=$((port+1)); done
+for t in ${@:-smoke poll scenario login shared stats ideas games}; do one $t $port & pids+=($!); port=$((port+1)); done
 for p in "${pids[@]}"; do wait $p || bad=1; done
 rm -rf "$work"; exit $bad

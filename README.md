@@ -2,6 +2,8 @@
 
 Arkadaş grubunun günlük oyun tablosu: Wordle TR, Wordle EN, Krillion, Nadidle, Size It Up ve Minellion. Oyununu oynar, paylaşım metnini yapıştırırsın. Skorun ve emoji satırların grupta görünür. Arkadaşının sonucu, sen aynı oyunu girene kadar kilitlidir, yalnız oynayıp oynamadığı görünür.
 
+Gruba yeni oyun eklemek için Oyun öner kısmına linkini bırak. Sayfada gerçekten oyun varsa kendiliğinden eklenir, tabloya ve istatistiklere girer. Yalnız adı yazılan oyunlar öneri olarak bekler.
+
 Yayındaki sürüm [cloudflare](cloudflare/README.md) klasöründeki Worker ile çalışır: kullanıcı adı ve şifreyle giriş, davetle katılınan gruplar, WhatsApp paylaşımı. Arayüz kökteki index.html, app.js ve style.css dosyalarıdır.
 
 Aşağısı, hesapsız yerel Python sürümünü anlatır.

@@ -1,3 +1,4 @@
+import {inspect} from './inspect.js'
 const hex = a => [...new Uint8Array(a)].map(n=>n.toString(16).padStart(2,'0')).join('')
 const random = n => hex(crypto.getRandomValues(new Uint8Array(n)))
 const enc = new TextEncoder()
@@ -18,13 +19,13 @@ const units=['','','m','m','puan','blok'], most=[6,6,7000,7000,500,210]
 function linkOf(raw){
   requireInput(typeof raw==='string'&&raw.length<=300&&URL.canParse(raw))
   const url=new URL(raw)
-  requireInput(/^https?:$/.test(url.protocol)&&!url.username&&!url.password&&url.hostname.includes('.')&&url.href.length<=300)
+  requireInput(/^https?:$/.test(url.protocol)&&!url.username&&!url.password&&url.hostname.includes('.')&&!/^[\d.]+$/.test(url.hostname)&&url.href.length<=300)
   return url
 }
 function titleOf(raw,url){
   requireInput(raw===undefined||typeof raw==='string')
-  const title=(raw||'').normalize('NFC').trim().replace(/\s+/gu,' ')||url.hostname.replace(/^www\./,'').slice(0,40)
-  requireInput([...title].length<=40&&!/\p{C}/u.test(title))
+  const title=(raw||'').normalize('NFC').trim().replace(/\s+/gu,' ')||url?.hostname.replace(/^www\./,'').slice(0,40)
+  requireInput(title&&[...title].length<=40&&!/\p{C}/u.test(title))
   return title
 }
 function valueOf(game,score){
@@ -48,6 +49,31 @@ function gridOf(game,score,grid){
     &&rows.length===(game<2?Number(score[0])||6:1))
   return grid
 }
+// Games added by link start at 100. Their results come as "4/6", "X/6", "X", "128.5", "38123/50000" or "+2" (smaller wins).
+const added=game=>Number.isInteger(game)&&game>=100
+function resultOf(score){
+  const m=typeof score==='string'&&score.match(/^(?:(X)|(\+)?(\d{1,7}(?:\.\d{1,2})?))(?:\/([1-9]\d{0,6}))?$/)
+  requireInput(m)
+  const outof=m[4]?Number(m[4]):null
+  // Few tries mean the fewest wins, many points mean the most wins. Kept only when the group has not decided yet.
+  return {value:m[1]?-1:Math.round(Number(m[3])*100),outof,lower:m[2]||outof&&outof<=12||m[1]?1:0}
+}
+function rowsOf(grid){
+  if(grid===undefined||grid==='')return null
+  requireInput(typeof grid==='string'&&grid.length<=400&&/^(?:\p{Extended_Pictographic}{1,12}(?: \d{1,3}%?)?(?:\n(?!$)|$)){1,10}$/u.test(grid))
+  return grid
+}
+const written=(value,outof)=>(value<0?'X':String(value/100))+(outof?'/'+outof:'')
+// Where the six built-in games live.
+const home=[/^wordleturkce\.bundle\.app/,/^nytimes\.com\/games\/wordle/,/^krillion\.io/,/^fevkaladle\.com\/nadidle/,/^magnitudle\.com\/size-it-up/,/^minellion\.io/]
+const names=['wordle tr','wordle en','krillion','nadidle','size it up','minellion']
+// One address for one game, whatever was stuck to the shared link.
+function siteOf(url){
+  const query=[...url.searchParams].filter(([k])=>!/^(utm_|fbclid|gclid|ref|igsh|si$|s$)/.test(k)).map(p=>p.join('=')).join('&')
+  return url.hostname.replace(/^www\./,'')+url.pathname.replace(/\/(?:index\.html?)?$/,'')+(query?'?'+query:'')
+}
+// Shares that show a plain number where less is better.
+const smallest=/^(?:geogridgame\.com|travle\.earth)/
 const format=(game,n)=>game<2?(n||'X')+'/6':n+' '+units[game]
 const signer=async env=>{
   const key=await crypto.subtle.importKey('raw',enc.encode(env.INSTANCE_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign'])
@@ -143,8 +169,8 @@ async function processRequest(data,env,ip){
     OR account=(SELECT account FROM members WHERE room=? AND id=(${actor})))`
   const everywhereArgs=[room,...auth,room,...auth]
   // The day's results follow the player into a new group.
-  const carry=(id,account)=>q(`INSERT OR IGNORE INTO scores(room,member,day,game,value,grid)
-    SELECT ?,?,s.day,s.game,s.value,s.grid FROM scores s JOIN members m ON m.room=s.room AND m.id=s.member
+  const carry=(id,account)=>q(`INSERT OR IGNORE INTO scores(room,member,day,game,value,grid,outof)
+    SELECT ?,?,s.day,s.game,s.value,s.grid,s.outof FROM scores s JOIN members m ON m.room=s.room AND m.id=s.member
     WHERE m.account=? AND m.revoked=0 AND m.room<>? AND s.day=?`,room,id,account,room,day)
   let extra={}
   if(action==='stats'){
@@ -155,25 +181,32 @@ async function processRequest(data,env,ip){
     const monday=date.toISOString().slice(0,10), from=monday<firstDay(env)?firstDay(env):monday
     // A day is won with the best value of that day. A missed Wordle (0) wins nothing and averages as 7 tries.
     // Today's games the reader has not entered stay out, so the totals cannot give them away.
-    const [names,totals]=await env.DB.batch([
+    const [members,totals,extras]=await env.DB.batch([
       q('SELECT id,name FROM members WHERE room=? AND revoked=0 ORDER BY slug',room),
       q(`WITH v AS (SELECT s.member,s.day,s.game,
-          CASE WHEN s.game>1 THEN s.value WHEN s.value>0 THEN -s.value END AS rank,
-          CASE WHEN s.game<2 AND s.value=0 THEN 7 ELSE s.value END AS amount
+          CASE WHEN s.game>=100 THEN CASE WHEN s.value>=0 THEN CASE WHEN g.lower=1 THEN -s.value ELSE s.value END END
+            WHEN s.game>1 THEN s.value WHEN s.value>0 THEN -s.value END AS rank,
+          CASE WHEN s.game>=100 AND s.value<0 THEN CASE WHEN g.lower=1 THEN (s.outof+1)*100 ELSE 0 END
+            WHEN s.game<2 AND s.value=0 THEN 7 ELSE s.value END AS amount
         FROM scores s JOIN members m ON m.room=s.room AND m.id=s.member AND m.revoked=0
-        WHERE s.room=? AND s.day BETWEEN ? AND ? AND (s.day<? OR EXISTS
+        LEFT JOIN room_games g ON g.room=s.room AND g.game=s.game
+        WHERE s.room=? AND (s.game<100 OR g.game IS NOT NULL) AND s.day BETWEEN ? AND ? AND (s.day<? OR EXISTS
           (SELECT 1 FROM scores own WHERE own.room=s.room AND own.member=? AND own.day=s.day AND own.game=s.game))),
         b AS (SELECT *,MAX(rank) OVER (PARTITION BY day,game) AS best FROM v)
         SELECT member,game,COUNT(*) AS played,COALESCE(SUM(rank=best),0) AS wins,AVG(amount) AS average,
           SUM(day>=?) AS weekPlayed,COALESCE(SUM(day>=? AND rank=best),0) AS weekWins,AVG(CASE WHEN day>=? THEN amount END) AS weekAverage
-        FROM b GROUP BY member,game`,room,firstDay(env),today,today,me,monday,monday,monday)
+        FROM b GROUP BY member,game`,room,firstDay(env),today,today,me,monday,monday,monday),
+      q('SELECT game FROM room_games WHERE room=?',room)
     ])
-    const none=()=>units.map(()=>({wins:0,played:0,average:null}))
-    const list=new Map(names.results.map(m=>[m.id,{name:m.name,me:m.id===me,week:none(),all:none()}]))
+    const empty=()=>({wins:0,played:0,average:null}), none=()=>units.map(empty)
+    const list=new Map(members.results.map(m=>[m.id,{name:m.name,me:m.id===me,week:none(),all:none(),
+      extra:Object.fromEntries(extras.results.map(g=>[g.game,{week:empty(),all:empty()}]))}]))
     for(const t of totals.results){
-      const p=list.get(t.member)
-      p.all[t.game]={wins:t.wins,played:t.played,average:t.average}
-      p.week[t.game]={wins:t.weekWins,played:t.weekPlayed,average:t.weekAverage}
+      const p=list.get(t.member), all={wins:t.wins,played:t.played,average:t.average}, week={wins:t.weekWins,played:t.weekPlayed,average:t.weekAverage}
+      if(added(t.game)){
+        for(const x of [all,week])if(x.average!==null)x.average/=100
+        p.extra[t.game]={week,all}
+      }else{p.all[t.game]=all;p.week[t.game]=week}
     }
     return reply({from,since:firstDay(env),today,players:[...list.values()]})
   }
@@ -233,26 +266,90 @@ async function processRequest(data,env,ip){
     return ok?reply({rotated:true}):denied()
   }else if(action==='save'){
     const {game,score}=data
-    requireInput(Number.isInteger(game)&&game>=0&&game<units.length)
+    requireInput(added(game)||Number.isInteger(game)&&game>=0&&game<units.length)
     if(score===''){
       await q(`DELETE FROM scores WHERE day=? AND game=? AND (room,member) IN (${everywhere})`,day,game,...everywhereArgs).run()
+    }else if(added(game)){
+      const {value,outof,lower}=resultOf(score), grid=rowsOf(data.grid)
+      if(!await q(`SELECT 1 FROM room_games WHERE room=? AND game=? AND EXISTS (${actor})`,room,game,...auth).first())
+        return await q(actor,...auth).first()?reply('Bu oyun artık grupta yok. Sayfayı yenile.',409):denied()
+      // The first result settles who wins in every group that has not decided.
+      await env.DB.batch([
+        q(`UPDATE room_games SET lower=? WHERE game=? AND lower IS NULL AND room IN (SELECT room FROM (${everywhere}))`,lower,game,...everywhereArgs),
+        q(`INSERT INTO scores(room,member,day,game,value,grid,outof)
+          SELECT room,id,?,?,?,?,? FROM (${everywhere}) WHERE true
+          ON CONFLICT(room,member,day,game) DO UPDATE SET value=excluded.value,grid=excluded.grid,outof=excluded.outof
+          WHERE scores.value<>excluded.value OR scores.grid IS NOT excluded.grid OR scores.outof IS NOT excluded.outof`,day,game,value,grid,outof,...everywhereArgs)
+      ])
     }else{
       await q(`INSERT INTO scores(room,member,day,game,value,grid)
         SELECT room,id,?,?,?,? FROM (${everywhere}) WHERE true
         ON CONFLICT(room,member,day,game) DO UPDATE SET value=excluded.value,grid=excluded.grid
         WHERE scores.value<>excluded.value OR scores.grid IS NOT excluded.grid`,day,game,valueOf(game,score),gridOf(game,score,data.grid),...everywhereArgs).run()
     }
-  }else if(action==='suggest'){
-    const url=linkOf(data.url), title=titleOf(data.title,url)
+  }else if(action==='suggest'||action==='adopt'){
     const me=await q(actor,...auth).first('id')
     if(!me)return denied()
-    const made=await q(`INSERT INTO suggestions(id,room,member,title,url) SELECT ?,?,?,?,?
-      WHERE (SELECT COUNT(*) FROM suggestions WHERE room=?)<50 ON CONFLICT(room,url) DO NOTHING RETURNING id`,
-      random(16),room,me,title,url.href,room).first()
-    if(!made){
-      const known=await q('SELECT 1 FROM suggestions WHERE room=? AND url=?',room,url.href).first()
-      return reply(known?'Bu oyun zaten önerilmiş.':'Grupta en fazla 50 öneri olabilir. Önce eskilerden sil.',409)
+    // A link is opened and, when a game lives there, the game joins the group at once. A name alone stays a suggestion.
+    let raw=data, from=null
+    if(action==='adopt'){
+      // The owner overrules the check for a suggestion that is already on the list.
+      requireInput(validId(data.id))
+      from=await q(`SELECT id,title,url,member FROM suggestions WHERE id=? AND room=? AND (${actor})=(${owner})`,data.id,room,...auth,room).first()
+      if(!from?.url)return reply('Bu öneri eklenemedi. Sayfayı yenile.',409)
+      raw=from
     }
+    const url=raw.url===undefined||raw.url===''?null:linkOf(raw.url), given=titleOf(raw.title||undefined,url), site=url&&siteOf(url)
+    const known=async title=>names.includes(title.toLocaleLowerCase('tr-TR'))||names.includes(title.toLowerCase())
+      ||(await q('SELECT title FROM room_games WHERE room=?',room).all()).results.some(g=>g.title.toLocaleLowerCase('tr-TR')===title.toLocaleLowerCase('tr-TR'))
+    if(url&&(home.some(h=>h.test(site))||await q('SELECT 1 FROM room_games r JOIN games g ON g.id=r.game WHERE r.room=? AND g.site=?',room,site).first())
+      ||raw.title&&await known(given))return reply('Bu oyun zaten ekli.',409)
+    let title=given, note=null, page=null
+    if(url){
+      if(!from&&await q('SELECT 1 FROM suggestions WHERE room=? AND url=?',room,url.href).first())return reply('Bu oyun zaten önerilmiş.',409)
+      const today=istanbulDay(), mark=await sign('look:'+today+':'+room+':'+me)
+      const looked=await q(`INSERT INTO attempts(day,fingerprint,total) VALUES(?,?,1)
+        ON CONFLICT(day,fingerprint) DO UPDATE SET total=total+1 RETURNING total`,today,mark).first('total')
+      if(looked>60)return reply('Bugün çok fazla link denedin. Yarın tekrar dene.',429)
+      page=await inspect(url,env.TEST_PAGES)
+      if(!from){
+        if(!page)note='Site açılamadı, oyun otomatik eklenmedi.'
+        else if(!page.game)note='Linkte oyun bulunamadı, otomatik eklenmedi.'
+        else if(raw.title&&!page.fits(given))note='Linkteki oyunun adı “'+page.name+'” görünüyor, otomatik eklenmedi.'
+        else if(!raw.title){
+          title=titleOf(page.name,url)
+          if(await known(title))return reply('Bu oyun zaten ekli.',409)
+        }
+      }
+    }
+    if(url&&!note){
+      const [,made]=await env.DB.batch([
+        q(`INSERT INTO games(id,site,url,lang) SELECT COALESCE(MAX(id),99)+1,?,?,? FROM games WHERE true ON CONFLICT(site) DO NOTHING`,site,url.href,page?.lang||''),
+        q(`INSERT INTO room_games(room,game,member,title,lower) SELECT ?,id,?,?,? FROM games
+          WHERE site=? AND (SELECT COUNT(*) FROM room_games WHERE room=?)<30 ON CONFLICT(room,game) DO NOTHING RETURNING game`,
+          room,from?.member||me,title,smallest.test(site)?1:null,site,room),
+        // The wish it fulfils leaves the list.
+        q(`DELETE FROM suggestions WHERE room=? AND (id=? OR url=? OR url IS NULL AND lower(title)=lower(?))
+          AND EXISTS (SELECT 1 FROM room_games r JOIN games g ON g.id=r.game WHERE r.room=? AND g.site=?)`,room,from?.id||'',url.href,title,room,site)
+      ])
+      if(!made.results.length)return reply('Grupta linkle eklenmiş en fazla 30 oyun olabilir. Önce birini çıkar.',409)
+      extra.outcome={added:title}
+    }else{
+      if(!url&&(await q('SELECT title FROM suggestions WHERE room=?',room).all()).results.some(x=>x.title.toLocaleLowerCase('tr-TR')===title.toLocaleLowerCase('tr-TR')))
+        return reply('Bu oyun zaten önerilmiş.',409)
+      const made=await q(`INSERT INTO suggestions(id,room,member,title,url,note) SELECT ?,?,?,?,?,?
+        WHERE (SELECT COUNT(*) FROM suggestions WHERE room=?)<50 ON CONFLICT(room,url) DO NOTHING RETURNING id`,
+        random(16),room,me,title,url?.href||null,note,room).first()
+      if(!made)return reply('Grupta en fazla 50 öneri olabilir. Önce eskilerden sil.',409)
+      extra.outcome={note:note||''}
+    }
+  }else if(action==='tune'||action==='drop'){
+    // Whoever added the game, or the group's owner. Dropped results stay stored and return with the game.
+    requireInput(added(data.game)&&(action==='drop'||data.lower===0||data.lower===1))
+    const allowed=`room=? AND game=? AND (member=(${actor}) OR (${actor})=(${owner}))`, args=[room,data.game,...auth,...auth,room]
+    const done=action==='drop'?await q(`DELETE FROM room_games WHERE ${allowed} RETURNING game`,...args).first()
+      :await q(`UPDATE room_games SET lower=? WHERE ${allowed} RETURNING game`,data.lower,...args).first()
+    if(!done)return reply('Bunu yalnızca oyunu ekleyen veya grup yöneticisi yapabilir.',409)
   }else if(action==='unsuggest'){
     requireInput(validId(data.id))
     // Your own suggestion, or any of them for the group's owner.
@@ -268,30 +365,39 @@ async function processRequest(data,env,ip){
     if(data.wait===ver(meta.version))return reply({unchanged:true,version:data.wait,poll:true})
   }
   // One consistent snapshot. For a game the reader has not entered, others show only that they played.
-  const [{results},{results:ideas}]=await env.DB.batch([q(`SELECT r.title,r.version,r.owner=a.id AS admin,m.id,m.name,
+  const [{results},{results:ideas},{results:own}]=await env.DB.batch([q(`SELECT r.title,r.version,r.owner=a.id AS admin,m.id,m.name,
       m.id=a.id AS me,s.game,
-      CASE WHEN own.game IS NOT NULL THEN s.value END AS value,CASE WHEN own.game IS NOT NULL THEN s.grid END AS grid
+      CASE WHEN own.game IS NOT NULL THEN s.value END AS value,CASE WHEN own.game IS NOT NULL THEN s.grid END AS grid,
+      CASE WHEN own.game IS NOT NULL THEN s.outof END AS outof
     FROM members a JOIN rooms r ON r.id=a.room
     JOIN members m ON m.room=a.room AND m.revoked=0
     LEFT JOIN scores s ON s.room=m.room AND s.member=m.id AND s.day=?
     LEFT JOIN scores own ON own.room=a.room AND own.member=a.id AND own.day=s.day AND own.game=s.game
     WHERE a.room=? AND a.id=(${actor})
     ORDER BY me DESC,m.slug,s.game`,day,room,...auth),
-    q(`SELECT s.id,s.title,s.url,m.name,s.member=(${actor}) AS mine FROM suggestions s
-      JOIN members m ON m.room=s.room AND m.id=s.member WHERE s.room=? ORDER BY s.created DESC,s.rowid DESC`,...auth,room)
+    q(`SELECT s.id,s.title,s.url,s.note,m.name,s.member=(${actor}) AS mine FROM suggestions s
+      JOIN members m ON m.room=s.room AND m.id=s.member WHERE s.room=? ORDER BY s.created DESC,s.rowid DESC`,...auth,room),
+    q(`SELECT r.game,r.title,r.lower,g.url,g.lang,m.name,r.member=(${actor}) AS mine FROM room_games r JOIN games g ON g.id=r.game
+      JOIN members m ON m.room=r.room AND m.id=r.member WHERE r.room=? ORDER BY r.created,r.rowid`,...auth,room)
   ])
   if(!results.length)return denied()
-  const players=new Map()
+  const players=new Map(), blank=()=>Object.fromEntries(own.map(g=>[g.game,{score:'',grid:'',played:false}]))
   for(const row of results){
-    if(!players.has(row.id))players.set(row.id,{name:row.name,me:!!row.me,scores:units.map(()=>''),grids:units.map(()=>''),played:units.map(()=>false)})
+    if(!players.has(row.id))players.set(row.id,{name:row.name,me:!!row.me,scores:units.map(()=>''),grids:units.map(()=>''),played:units.map(()=>false),extra:blank()})
     if(row.game===null)continue
+    if(added(row.game)){
+      const x=players.get(row.id).extra[row.game]
+      if(x)Object.assign(x,{played:true},row.value===null?{}:{score:written(row.value,row.outof),grid:row.grid||''})
+      continue
+    }
     players.get(row.id).played[row.game]=true
     if(row.value===null)continue
     players.get(row.id).scores[row.game]=format(row.game,row.value)
     players.get(row.id).grids[row.game]=row.grid||''
   }
   const {title,version,admin}=results[0]
-  return reply({title,version:ver(version),admin:!!admin,players:[...players.values()],suggestions:ideas.map(s=>({id:s.id,title:s.title,url:s.url,by:s.name,mine:!!s.mine})),poll:true,since:firstDay(env),...extra})
+  return reply({title,version:ver(version),admin:!!admin,players:[...players.values()],games:own.map(g=>({id:g.game,title:g.title,url:g.url,lang:g.lang,lower:g.lower,by:g.name,mine:!!g.mine})),
+    suggestions:ideas.map(s=>({id:s.id,title:s.title,url:s.url||'',note:s.note||'',by:s.name,mine:!!s.mine})),poll:true,since:firstDay(env),...extra})
 }
 
 export default {

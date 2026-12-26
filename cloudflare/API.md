@@ -18,8 +18,11 @@ Her istekte room ve token birbirinden farklı, güvenli rastgele üretilmiş 16 
 | read | Varsayılan işlem. İsteğe bağlı wait önceki sürüm metnidir. |
 | stats | Üyelerin oyun başına bu hafta (pazartesiden beri) ve genel birincilik, oynama ve ortalama değerleri. Bugün kendi skorunu girmediğin oyun hesaba katılmaz. |
 | rename | name. Grup içinde etkin ad tekildir. Adlar en çok 24 karakter. |
-| save | Skor, hesabın etkin olduğu bütün gruplara yazılır. Düzeltme ve silme de hepsine işler. Gruba katılınca o günün skorları da gelir. game tamsayısı ve score metni. 0 Wordle TR, 1 Wordle EN için 1/6…6/6 veya X/6. 2 Krillion ve 3 Nadidle için 0 m…7000 m. 4 Size It Up için 0 puan…500 puan. 5 Minellion için 0 blok…210 blok. Boş metin siler. İsteğe bağlı grid, oyunun paylaşım metnindeki emoji satırlarıdır. Wordle için deneme sayısı kadar 5 karelik satır, Krillion, Nadidle ve Minellion için 7 emoji, Size It Up için 5 karelik ve puanlı 5 satır (`🟥🟥🟥🟥⬜ 82`). Yalnız oyunun kendi emojileri kabul edilir. |
-| suggest | url ve isteğe bağlı title (en çok 40 karakter, boşsa site adı). Gruba oyun linki önerir. http veya https, en çok 300 karakter, grup başına 50 öneri. Aynı link ikinci kez eklenmez. |
+| save | Skor, hesabın etkin olduğu bütün gruplara yazılır. Düzeltme ve silme de hepsine işler. Gruba katılınca o günün skorları da gelir. game tamsayısı ve score metni. 0 Wordle TR, 1 Wordle EN için 1/6…6/6 veya X/6. 2 Krillion ve 3 Nadidle için 0 m…7000 m. 4 Size It Up için 0 puan…500 puan. 5 Minellion için 0 blok…210 blok. Boş metin siler. İsteğe bağlı grid, oyunun paylaşım metnindeki emoji satırlarıdır. Wordle için deneme sayısı kadar 5 karelik satır, Krillion, Nadidle ve Minellion için 7 emoji, Size It Up için 5 karelik ve puanlı 5 satır (`🟥🟥🟥🟥⬜ 82`). Yalnız oyunun kendi emojileri kabul edilir. Linkle eklenen oyunlarda (game 100 ve üstü) score `4/6`, `X/6`, `X`, `128.5`, `38123/50000` veya `+2` olabilir. grid en çok 10 satır, satırda en çok 12 emoji ve sonunda bir sayı taşıyabilir. |
+| suggest | url, title veya ikisi. Link varsa sunucu sayfayı açar. Sayfada oyun varsa ve verilen ad sayfadaki adla uyuşuyorsa oyun gruba hemen eklenir, outcome.added adını döner. Uymuyorsa öneri olarak bekler, outcome.note nedenini söyler. Yalnız title verilirse öneri olarak bekler. Link http veya https, en çok 300 karakter. Ad en çok 40 karakter. Grup başına 30 eklenmiş oyun ve 50 öneri. |
+| adopt | id. Yönetici, denetimden geçmeyen linkli öneriyi yine de ekler. |
+| tune | game ve lower (1 en az olan, 0 en çok olan kazanır). Oyunu ekleyen veya yönetici. Belirtilmezse ilk sonuç belirler. |
+| drop | game. Oyunu gruptan çıkarır. Oyunu ekleyen veya yönetici. Skorlar saklanır, oyun geri eklenirse görünür. |
 | unsuggest | id. Kendi önerini, yönetici ise herkesinkini siler. |
 | remove | Yönetici target alanındaki adlı üyeyi çıkarır. Açık davet kapanır. |
 | logout | Yönetici dışındaki üyenin erişimini iptal eder. signedOut true döner. |
@@ -28,7 +31,7 @@ Her istekte room ve token birbirinden farklı, güvenli rastgele üretilmiş 16 
 Olağan başarılı yanıt örneği
 
 ```json
-{"title":"Deneme","version":"örnek","admin":true,"poll":true,"players":[{"me":true,"name":"Ada","scores":["4/6","","","","",""],"grids":["","","","","",""],"played":[true,false,false,false,false,false]}],"suggestions":[{"id":"…","title":"Deneme","url":"https://example.com/","by":"Ada","mine":true}]}
+{"title":"Deneme","version":"örnek","admin":true,"poll":true,"players":[{"me":true,"name":"Ada","scores":["4/6","","","","",""],"grids":["","","","","",""],"played":[true,false,false,false,false,false],"extra":{"100":{"score":"3/6","grid":"","played":true}}}],"games":[{"id":100,"title":"Örnek","url":"https://example.com/oyun","lang":"tr","lower":1,"by":"Ada","mine":true}],"suggestions":[{"id":"…","title":"Deneme","url":"","note":"","by":"Ada","mine":true}]}
 ```
 
 version opak bir metindir. Tarih ya da grup değişince wait gönderilmez. Değişiklik yoksa unchanged ve poll true ile version döner. Aktif sekmede kısa sorgular 8 saniyeden 120 saniyeye seyrekleşir, beş dakika boşta durur. Flutter arka planda ve oyun sırasında da durur. D1 tetikleyicileri sürümü kalıcı artırır. Aynı skor tekrarı sürümü değiştirmez.

@@ -21,7 +21,7 @@ await post({action:'create',room,token:a,title:'Bir'})
 assert.equal((await post({action:'login',token:b,name:'irmak',password:p1})).rooms[0].title,'Bir')
 await post({action:'save',room,token:b,game:0,score:'3/6'})
 const seen=await post({action:'read',room,token:a})
-assert.deepEqual(seen.players,[{name:'Irmak',me:true,scores:['3/6','','','','',''],grids:['','','','','',''],played:[true,false,false,false,false,false]}])
+assert.deepEqual(seen.players,[{name:'Irmak',me:true,scores:['3/6','','','','',''],grids:['','','','','',''],played:[true,false,false,false,false,false],extra:{}}])
 // Opening an invitation again as a member must not consume it.
 const {invite}=await post({action:'invite',room,token:b}), g=id()
 await post({action:'join',room,token:a,invite})
@@ -83,7 +83,7 @@ try{
  await android.click('.secret button');await fill(android,'cem','deneme123')
  await android.waitForSelector('#club:visible');await shot(android,'6-android')
  assert.equal(await android.innerText('#roomName'),'Arkadaşlar')
- assert.equal(await android.locator('#rows tr').count(),1)
+ assert.equal(await android.locator('#heads .who').count(),1)
  // Password must not be stored in the browser.
  assert(!(await android.evaluate(()=>JSON.stringify(localStorage))).includes('deneme123'))
  // Invitation opened by someone without an account.
@@ -94,7 +94,7 @@ try{
  await guest.click('#pasteLink');await fill(guest,'Deniz','deneme123')
  await guest.waitForSelector('#setup:text-is("Katıl")');await shot(guest,'8-katil');await guest.click('#setup')
  await guest.waitForSelector('#club:visible')
- assert.equal(await guest.locator('#rows tr').count(),2)
+ assert.equal(await guest.locator('#heads .who').count(),2)
  // Sign out leaves nothing behind, signing in brings the group back.
  await android.click('#profile');await shot(android,'9-profil');await android.click('#signOut')
  await android.waitForSelector('#setup:text-is("Giriş yap")')
