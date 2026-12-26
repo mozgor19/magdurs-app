@@ -29,7 +29,7 @@ export const quantile=(sorted,q)=>{
   const at=(sorted.length-1)*q, i=Math.floor(at)
   return sorted[i]+(sorted[Math.min(i+1,sorted.length-1)]-sorted[i])*(at-i)
 }
-const zeros=n=>new Float64Array(n), square=n=>Array.from({length:n},()=>Array(n).fill(0)), range=n=>Array.from({length:n},(_,i)=>i)
+const clip=(x,a,b)=>Math.max(a,Math.min(b,x)), zeros=n=>new Float64Array(n), square=n=>Array.from({length:n},()=>Array(n).fill(0)), range=n=>Array.from({length:n},(_,i)=>i)
 // The normal distribution after Abramowitz and Stegun, good to 1e-7.
 export function phi(x){
   const t=1/(1+.2316419*Math.abs(x)), d=Math.exp(-x*x/2)/2.5066282746310002
@@ -80,18 +80,32 @@ export function orient(id,lower,value,outof){
   if(value<0)return lower?-((outof||6)+1):0
   return (lower?-1:1)*value/100
 }
+// Up to two spreads a distance counts in full, beyond that ever less. The order never changes, so the winner stays the winner.
+export const soften=u=>Math.abs(u)<=2?u:Math.sign(u)*(2+Math.log(Math.abs(u)-1))
+// What is an ordinary difference in this game? A guess made beforehand weighs as much as four results: with two results alone,
+// 5400 against 5300 would look the same as 5400 against 2100.
+const usual=[1.2,1.2,900,900,55,20]
+export function spread(game,mine){
+  const y=mine.map(r=>r.y), n=y.length, outof=mine.find(r=>r.o)?.o
+  // Where whole numbers are counted, one more or less is an ordinary difference, however small the results are.
+  const least=y.every(Number.isInteger)?1:0, guess=usual[game.id]??((outof?(game.lower?.2:.15)*outof:Math.max(least,.3*mean(y.map(Math.abs))))||1)
+  const middle=quantile([...y].sort((a,b)=>a-b),.5), off=quantile(y.map(v=>Math.abs(v-middle)).sort((a,b)=>a-b),.5)*1.4826||Math.sqrt(variance(y))
+  // One crazy result may not make all the others look alike.
+  const own=variance(y.map(v=>clip(v,middle-2.5*off,middle+2.5*off)))
+  return Math.sqrt((4*guess**2+Math.max(0,n-1)*own)/(4+Math.max(0,n-1)))
+}
 // rows: [player, game id, day number, stored value, out of]. Days, games and contests get running numbers.
 export function prepare({players,games,rows}){
   const where=new Map(games.map((g,i)=>[g.id,i])), days=[...new Set(rows.map(r=>r[2]))].sort((a,b)=>a-b), dayOf=new Map(days.map((d,i)=>[d,i]))
   const list=rows.filter(r=>where.has(r[1])).map(([p,id,d,v,o])=>({p,g:where.get(id),d:dayOf.get(d),v,o,y:orient(id,games[where.get(id)].lower,v,o),missed:id<2?v===0:id>=100&&v<0}))
     .sort((a,b)=>a.d-b.d||a.g-b.g||a.p-b.p)
-  // Blom's normal scores: every game speaks the same language, and one crazy result cannot dominate.
-  for(const g of games.keys()){
-    const mine=list.filter(r=>r.g===g), place=ranks(mine.map(r=>r.y))
-    // Few results squeeze normal scores together. Stretched to variance one, or the luck of a young group would look too small.
-    const wide=mine.length>1?1/Math.sqrt(variance(mine.map((_,i)=>probit((i+.625)/(mine.length+.25))))):0
-    mine.forEach((r,i)=>{r.z=wide*probit((place[i]-.375)/(mine.length+.25));r.share=mine.length>1?(place[i]-1)/(mine.length-1):.5})
-  }
+  // Real distances, in units of the game's own spread: 3300 m apart is not 100 m apart. Every game speaks the same language that way.
+  // Ranks are only kept for the distribution card.
+  const scale=[...games.keys()].map(g=>{
+    const mine=list.filter(r=>r.g===g), y=mine.map(r=>r.y), one=spread(games[g],mine), middle=quantile([...y].sort((a,b)=>a-b),.5), place=ranks(y)
+    mine.forEach((r,i)=>{r.z=soften((r.y-middle)/one);r.share=mine.length>1?(place[i]-1)/(mine.length-1):.5})
+    return one
+  })
   const contests=[]
   for(const r of list){
     const last=contests.at(-1)
@@ -109,7 +123,7 @@ export function prepare({players,games,rows}){
       r.place=1+c.rows.filter(x=>x.y>r.y).length
     }
   }
-  return {players,games,days,list,contests,P:players.length,G:games.length,D:days.length,C:contests.length,N:list.length}
+  return {players,games,days,list,contests,scale,P:players.length,G:games.length,D:days.length,C:contests.length,N:list.length}
 }
 
 export const wilson=(x,n,z=1.96)=>{
@@ -144,6 +158,19 @@ export function duels(m){
   const win=square(m.P), n=square(m.P)
   for(const c of m.contests)for(const a of c.rows)for(const b of c.rows)if(a!==b){n[a.p][b.p]++;win[a.p][b.p]+=a.y>b.y?1:a.y===b.y?.5:0}
   return {win,n}
+}
+// By how much? Every duel with its distance, in spreads of its game.
+export function margins(m){
+  const total=square(m.P), n=square(m.P), wins=[]
+  for(const c of m.contests)for(const a of c.rows)for(const b of c.rows)if(a!==b){
+    n[a.p][b.p]++;total[a.p][b.p]+=a.z-b.z
+    if(a.y>b.y)wins.push({a,b,c,d:a.z-b.z})
+  }
+  const players=range(m.P).map(p=>{
+    const won=wins.filter(w=>w.a.p===p).map(w=>w.d), lost=wins.filter(w=>w.b.p===p).map(w=>w.d), all=sum(n[p])
+    return {p,won:won.length,lost:lost.length,up:mean(won),down:mean(lost),crush:won.filter(d=>d>=1.5).length,hair:won.filter(d=>d<.25).length,net:all?sum(total[p])/all:0}
+  })
+  return {mean:total.map((row,i)=>row.map((x,j)=>n[i][j]?x/n[i][j]:null)),n,wins:wins.sort((x,y)=>y.d-x.d),players}
 }
 export function invert(a){
   const n=a.length, m=a.map((r,i)=>[...r,...range(n).map(j=>+(i===j))])

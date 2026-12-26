@@ -10,6 +10,21 @@ near(L.wilson(5,10)[0],.2366,1e-3);assert.deepEqual(L.ranks([3,1,3,0]),[3.5,2,3.
 near(L.bradleyTerry({win:[[0,3],[1,0]],n:[[0,4],[4,0]]},0).table[0][1],.75,1e-6);near(L.eigen([[2,1],[1,2]])[0].value,3,1e-9);near(L.agreement([[1,2,3],[1,2,3]]),1,1e-9);near(L.agreement([[1,2,3],[3,2,1]]),0,1e-9)
 assert.deepEqual(L.kemeny({win:[[0,1,5],[4,0,1],[0,3,0]]}),[1,0,2])
 assert.deepEqual([L.orient(0,1,0),L.orient(0,1,3),L.orient(100,1,-1,6),L.orient(100,1,300,6),L.orient(101,0,2500)],[-7,-3,-7,-3,25])
+// Distance counts: a hair's breadth is not a crushing win, also when only two results exist. The order always stays.
+{
+ const gap=(a,b)=>{const m=L.prepare({players:[{},{}],games:[{id:2,lower:0}],rows:[[0,2,0,a,null],[1,2,0,b,null]]});return L.margins(m).mean[0][1]}
+ assert(gap(5400,5300)<.2&&gap(5400,2100)>2,'distance');near(gap(5400,2100),-gap(2100,5400),1e-9)
+ // Every game has its own measure, added ones included, whichever side is better.
+ for(const [game,near1,near2,far1,far2,o] of [[{id:0},3,4,2,6],[{id:1},3,4,2,0],[{id:2},5400,5300,5400,2100],[{id:3},3300,3200,4400,1200],[{id:4},280,275,420,150],[{id:5},115,112,170,60],[{id:100,lower:1},300,400,100,-1,6],[{id:101,lower:1},42310,43000,20000,90000],[{id:102,lower:0},3400000,3350000,4600000,1200000,50000],[{id:103,lower:0},400,300,500,0,5]]){
+  const by=(a,b)=>L.margins(L.prepare({players:[{},{}],games:[game],rows:[[0,game.id,0,a,o||null],[1,game.id,0,b,o||null]]})).mean[0][1]
+  assert(by(near1,near2)>0&&by(near1,near2)<1.4&&by(far1,far2)>1.5&&by(far1,far2)>1.7*by(near1,near2),game.id+' '+by(near1,near2)+' '+by(far1,far2))
+ }
+ assert(L.margins(L.prepare({players:[{},{}],games:[{id:101,lower:1}],rows:[[0,101,0,0,null],[1,101,0,100,null]]})).mean[0][1]<1.4,'one step in a game of small numbers')
+ const u=[-90,-3,-2,-1,0,1,2,2.1,3,90].map(L.soften);assert(u.every((x,i)=>!i||x>u[i-1])&&u.at(-1)<7)
+ // Both win half of the days, but Ada by a mile and Bora by a hair.
+ const rows=[];for(let d=0;d<20;d++)rows.push([0,2,d,d%2?5400:3000,null],[1,2,d,d%2?2100:3100,null])
+ const m=L.prepare({players:[{},{}],games:[{id:2,lower:0}],rows}), g=L.margins(m), s=await L.skills(m);assert.equal(L.duels(m).win[0][1],10);assert(g.players[0].net>.5&&g.players[0].crush===10&&g.players[1].hair===10);assert(s.players[0].best>.9)
+}
 // The question that started this page: Ada plays everything and wins often, Bora plays rarely and wins nearly always then.
 {
  const rows=[];for(let d=0;d<60;d++){rows.push([0,2,d,3000+d,null],[2,2,d,1000+d,null]);if(d%4===0)rows.push([1,2,d,d%16?6000:500,null])}
