@@ -223,3 +223,5 @@ article.long h2{font-size:25px;line-height:41px}
 @media(max-width:540px){#tabs{gap:5px}#tabs button{flex:1 1 auto;padding:10px 4px;font-size:13px;letter-spacing:-.02em}}
 @media(max-width:350px){#tabs button{font-size:12px;padding:10px 2px}#ideaCount:not(:empty){margin-left:3px}}
 #content .result{margin:0 0 8px;font-size:30px;font-weight:900;color:var(--ink);letter-spacing:-.03em}
+.details button{display:block;margin-top:8px;padding:5px 9px;font-size:12px;border-width:1px;border-radius:8px}
+#voids p{margin:10px 2px 0;font-size:13px}

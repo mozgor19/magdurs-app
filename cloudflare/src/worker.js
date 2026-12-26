@@ -171,7 +171,7 @@ async function processRequest(data,env,ip){
   // The day's results follow the player into a new group, and back into one they had left.
   const carry=(id,account)=>q(`INSERT OR IGNORE INTO scores(room,member,day,game,value,grid,outof)
     SELECT ?,?,s.day,s.game,s.value,s.grid,s.outof FROM scores s JOIN members m ON m.room=s.room AND m.id=s.member
-    WHERE m.account=? AND s.day=? ORDER BY m.revoked`,room,id,account,day)
+    WHERE m.account=? AND s.day=? ORDER BY m.room=? DESC,m.revoked,m.rowid DESC`,room,id,account,day,room)
   let extra={}
   if(action==='stats'){
     const me=await q(actor,...auth).first('id')
@@ -270,11 +270,14 @@ async function processRequest(data,env,ip){
     if(added(game)&&!await q(`SELECT 1 FROM room_games WHERE room=? AND game=? AND EXISTS (${actor})`,room,game,...auth).first())
       return await q(actor,...auth).first()?reply('Bu oyun artık grupta yok. Sayfayı yenile.',409):denied()
     // A result opens the friends' results, so it is final: no change, no deletion, not even through another group or after leaving one.
+    // Only where this group's owner removed it may a new one be entered, and then for this group alone.
     const {value,outof,lower}=score===''?{}:added(game)?resultOf(score):{value:valueOf(game,score),outof:null}
     const grid=score===''?null:added(game)?rowsOf(data.grid):gridOf(game,score,data.grid)
     const held=await q(`SELECT s.value,s.outof FROM scores s JOIN members m ON m.room=s.room AND m.id=s.member
-      WHERE s.day=? AND s.game=? AND ((m.room=? AND m.id=(${actor})) OR m.account=(SELECT account FROM members WHERE room=? AND id=(${actor})))
-      ORDER BY m.revoked LIMIT 1`,day,game,...everywhereArgs).first()
+      WHERE s.day=? AND s.game=? AND ((m.room=? AND m.id=(${actor})) OR m.account=(SELECT account FROM members WHERE room=? AND id=(${actor}))
+        AND NOT EXISTS (SELECT 1 FROM voids v JOIN members was ON was.room=v.room AND was.id=v.member
+          WHERE v.room=? AND v.day=s.day AND v.game=s.game AND was.account=m.account))
+      ORDER BY m.room=? DESC,m.revoked LIMIT 1`,day,game,...everywhereArgs,room,room).first()
     if(held&&(held.value!==value||held.outof!==outof))
       return reply('Bu oyunun skorunu zaten girdin: '+(added(game)?written(held.value,held.outof):format(game,held.value))+'. Kaydedilen skor değiştirilemez.',409)
     if(score!==''){
@@ -284,6 +287,17 @@ async function processRequest(data,env,ip){
       if(added(game))batch.push(q(`UPDATE room_games SET lower=? WHERE game=? AND lower IS NULL AND room IN (SELECT room FROM (${everywhere}))`,lower,game,...everywhereArgs))
       await env.DB.batch(batch)
     }
+  }else if(action==='void'){
+    const {game}=data
+    requireInput(added(game)||Number.isInteger(game)&&game>=0&&game<units.length)
+    // The group's owner removes a wrong result, in this group only. Everybody sees that it happened.
+    const wrong=`room=? AND day=? AND game=? AND member=(SELECT id FROM members WHERE room=? AND name=? AND revoked=0) AND (${actor})=(${owner})`
+    const args=[room,day,game,room,nameOf(data.target),...auth,room]
+    const [gone]=await env.DB.batch([
+      q(`INSERT INTO voids(room,member,day,game,value,outof,owner) SELECT room,member,day,game,value,outof,(${actor}) FROM scores WHERE ${wrong} RETURNING id`,...auth,...args),
+      q(`DELETE FROM scores WHERE ${wrong}`,...args)
+    ])
+    if(!gone.results.length)return reply('Bu skor silinemedi. Yalnızca grup yöneticisi silebilir, skor zaten silinmiş de olabilir.',409)
   }else if(action==='suggest'||action==='adopt'){
     const me=await q(actor,...auth).first('id')
     if(!me)return denied()
@@ -362,7 +376,7 @@ async function processRequest(data,env,ip){
     if(data.wait===ver(meta.version))return reply({unchanged:true,version:data.wait,poll:true})
   }
   // One consistent snapshot. For a game the reader has not entered, others show only that they played.
-  const [{results},{results:ideas},{results:own}]=await env.DB.batch([q(`SELECT r.title,r.version,r.owner=a.id AS admin,m.id,m.name,
+  const [{results},{results:ideas},{results:own},{results:removed}]=await env.DB.batch([q(`SELECT r.title,r.version,r.owner=a.id AS admin,m.id,m.name,
       m.id=a.id AS me,s.game,
       CASE WHEN own.game IS NOT NULL THEN s.value END AS value,CASE WHEN own.game IS NOT NULL THEN s.grid END AS grid,
       CASE WHEN own.game IS NOT NULL THEN s.outof END AS outof
@@ -375,7 +389,13 @@ async function processRequest(data,env,ip){
     q(`SELECT s.id,s.title,s.url,s.note,m.name,s.member=(${actor}) AS mine FROM suggestions s
       JOIN members m ON m.room=s.room AND m.id=s.member WHERE s.room=? ORDER BY s.created DESC,s.rowid DESC`,...auth,room),
     q(`SELECT r.game,r.title,r.lower,g.url,g.lang,m.name,r.member=(${actor}) AS mine FROM room_games r JOIN games g ON g.id=r.game
-      JOIN members m ON m.room=r.room AND m.id=r.member WHERE r.room=? ORDER BY r.created,r.rowid`,...auth,room)
+      JOIN members m ON m.room=r.room AND m.id=r.member WHERE r.room=? ORDER BY r.created,r.rowid`,...auth,room),
+    // The removed value follows the same lock as the results.
+    q(`SELECT v.game,m.name,o.name AS by,CASE WHEN v.member=a.id OR own.game IS NOT NULL THEN v.value END AS value,v.outof
+      FROM members a JOIN voids v ON v.room=a.room AND v.day=?
+      JOIN members m ON m.room=v.room AND m.id=v.member AND m.revoked=0 JOIN members o ON o.room=v.room AND o.id=v.owner
+      LEFT JOIN scores own ON own.room=a.room AND own.member=a.id AND own.day=v.day AND own.game=v.game
+      WHERE a.room=? AND a.id=(${actor}) ORDER BY v.id`,day,room,...auth)
   ])
   if(!results.length)return denied()
   const players=new Map(), blank=()=>Object.fromEntries(own.map(g=>[g.game,{score:'',grid:'',played:false}]))
@@ -394,7 +414,8 @@ async function processRequest(data,env,ip){
   }
   const {title,version,admin}=results[0]
   return reply({title,version:ver(version),admin:!!admin,players:[...players.values()],games:own.map(g=>({id:g.game,title:g.title,url:g.url,lang:g.lang,lower:g.lower,by:g.name,mine:!!g.mine})),
-    suggestions:ideas.map(s=>({id:s.id,title:s.title,url:s.url||'',note:s.note||'',by:s.name,mine:!!s.mine})),poll:true,since:firstDay(env),...extra})
+    suggestions:ideas.map(s=>({id:s.id,title:s.title,url:s.url||'',note:s.note||'',by:s.name,mine:!!s.mine})),poll:true,since:firstDay(env),
+    voids:removed.map(v=>({game:v.game,name:v.name,by:v.by,score:v.value===null?'':added(v.game)?written(v.value,v.outof):format(v.game,v.value)})),...extra})
 }
 
 export default {

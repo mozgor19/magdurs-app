@@ -173,7 +173,7 @@ const dates=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Istanbul'})
 const today=()=>dates.format(new Date())
 // The server says when its calendar starts.
 let since='2000-01-01'
-let current=today(),day=current,players=[],ideas=[],me,seq=0,timer,outcome,returning=null
+let current=today(),day=current,players=[],ideas=[],voids=[],me,seq=0,timer,outcome,returning=null
 const label=()=>new Date(day+'T12:00Z').toLocaleDateString('tr-TR',{day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Istanbul'})
 function notice(message,label,action){
   $('toast').textContent=message
@@ -298,7 +298,7 @@ async function sync(change={},wait=false){
     if(request!==seq)return false
     if(res.status===403){
       const was=member
-      member=false;me=null;admin=false;players=[];ideas=[];setGames();version='';ready=true
+      member=false;me=null;admin=false;players=[];ideas=[];voids=[];setGames();version='';ready=true
       if(was)$('modal').close()
       render()
       if(action!=='read'||was)throw Error(data)
@@ -314,6 +314,7 @@ async function sync(change={},wait=false){
     version=data.version;since=data.since||since;admin=data.admin;title=data.title
     if(redraw){
       ideas=data.suggestions||[]
+      voids=data.voids||[]
       setGames(data.games)
       players=data.players.map(p=>{
         const added=games.slice(builtin).map(g=>p.extra?.[g.id]||{score:'',grid:'',played:false})
@@ -607,10 +608,11 @@ function render(){
   // Not wa.me: its redirect turns every emoji into U+FFFD.
   if(me)$('whatsapp').href='https://api.whatsapp.com/send?text='+encodeURIComponent(ownMessage())
   if(!(navigator.standalone===true||matchMedia('(display-mode: standalone)').matches))$('whatsapp').target='_blank'
-  $('hint').textContent='🔒 Kendi sonucunu girince arkadaşlarının skoru açılır. Kareleri görmek için oyunun adına dokun. Sarı olan günün lideri.'
+  $('hint').textContent='🔒 Kendi sonucunu girince arkadaşlarının skoru açılır. Kareleri görmek için oyunun adına dokun. Sarı olan günün lideri.'+(companion&&admin?' Yanlış girilmiş bir skoru da orada silebilirsin.':'')
 }
 // One row per game and one column per player, so new games only make the table longer. A tap on a game opens its emoji rows.
 const opened=new Set()
+const removed=(i,p)=>voids.some(x=>x.game===games[i].id&&x.name===p.name)
 let allOpen=localStorage.tableOpen==='1'
 function drawTable(local){
   const list=[...(players.length?players:[{name:'Sen',me:true,scores:[]}]),...local]
@@ -656,13 +658,14 @@ function drawTable(local){
       if(!locked(p)){
         if(v)cell.append(make('span',best.includes(p.name)?'best':'',brief(i,v)))
         else cell.append(make('span','none','—'))
+        if(removed(i,p))cell.append(make('small','',v?'yeniden girdi':'silindi'))
         continue
       }
       // Before your own score only this much is known: played or not.
       const played=local.includes(p)?!!v:p.played?.[i]
       cell.classList.add(played===false?'waiting':'locked')
       if(played!==false)cell.append(make('span','','🔒'))
-      if(played!==undefined)cell.append(make('small','',played?'oynadı':'oynamadı'))
+      if(played!==undefined)cell.append(make('small','',played?'oynadı':removed(i,p)?'silindi':'oynamadı'))
     }
     if(!open)return
     const detail=$('rows').insertRow(), wide=detail.insertCell(), box=make('div','details')
@@ -675,10 +678,23 @@ function drawTable(local){
       const one=make('div'), title=make('strong','',p.me&&players.length?'Sen':p.name)
       one.append(title,make('span','',(best.includes(p.name)?'👑 ':'')+nice(i,v)))
       if(p.grids?.[i])one.append(drawGrid(document.createElement('pre'),p.grids[i]))
+      if(companion&&admin&&!local.includes(p)){
+        const button=make('button','','Skoru sil')
+        button.setAttribute('aria-label',p.name+', '+name+' skorunu sil')
+        button.onclick=async()=>{
+          if(confirm(p.name+' • '+name+' • '+nice(i,v)+'\n\nBu skor silinsin mi? Sildiğin tabloda herkese görünür. '+(p.me?'Sonra':'Arkadaşın')+' doğrusunu yeniden girebilir'+(p.me?'sin.':'.'))&&await sync({action:'void',target:p.name,game:games[i].id}))notice('Skor silindi.')
+        }
+        one.append(button)
+      }
       box.append(one)
     }
     if(!me?.scores[i])box.append(make('p','','Arkadaşlarının skorunu görmek için önce kendi sonucunu gir.'))
   })
+  // What the owner removed, for everyone to see.
+  $('voids').replaceChildren(...voids.flatMap(x=>{
+    const i=games.findIndex(g=>g.id===x.game)
+    return i<0?[]:[make('p','','🗑 '+x.name+', '+games[i][0]+(x.score?': '+nice(i,x.score):'')+' skorunu yönetici '+x.by+' sildi.')]
+  }))
   $('unfold').textContent=allOpen?'Kareler ▴':'Kareler ▾'
   $('unfold').setAttribute('aria-pressed',allOpen)
   $('unfold').onclick=()=>{
@@ -969,6 +985,8 @@ function edit(i,pending='',rows=''){
     drawGrid($('content').querySelector('.grid'),grid&&cleanScore(i,$('score').value+(depthOnly?' m':''))===gridScore?grid:'')
   }
   openBox(games[i][0]+' sonucu','<form>'+(depthOnly?'':'<label>Paylaşım metnini yapıştır<textarea id="paste" rows="3" placeholder="Oyundan kopyaladığın metin"></textarea></label>')+'<label>'+(depthOnly?'Kaç metre?':'Sonuç')+(i<2?'<select id="score" required><option value="">Deneme sayısı</option>'+[1,2,3,4,5,6,'X'].map(n=>'<option>'+n+'/6</option>').join('')+'</select>':depthOnly?'<input id="score" required maxlength="8" inputmode="numeric" autocomplete="off" placeholder="350" autofocus>':'<input id="score" required  '+(i>3&&!custom?'inputmode="numeric" ':'')+'placeholder="Örneğin '+(custom?'4/6 veya 1250':i===4?412:i===5?87:375)+'">')+'</label><p>'+(depthOnly?'Oyun sonunda indiğin derinliği yaz. 1 puan = 10 m. WhatsApp’a gönderdiğin Nadidle mesajını da buraya yapıştırabilirsin.':i===4?'Beş turun toplam puanını yaz (en fazla 500) veya metni yapıştır. Metinle renkli kareler de görünür.':i===5?'Kaç blok kazdığını yaz veya metni yapıştır. Metinle renkli kareler de görünür.':i===2?'Oyundaki puanını yaz veya metni yapıştır. Tabloda metre olarak görünür: 1 puan = 10 m.':custom?'Metni yapıştır, sonuç kendiliğinden okunur. Okunmazsa elle yaz: 4/6, X/6, 1250 gibi.':'Metni yapıştırırsan renkli kareler de tabloda görünür.')+'</p><pre class="grid"></pre><button class="dark">Kaydet</button></form>'+settingsHtml(i))
+  const wrong=me&&voids.findLast(x=>x.game===games[i].id&&x.name===me.name)
+  if(wrong)$('content').querySelector('form').prepend(Object.assign(document.createElement('p'),{textContent:'Yönetici önceki skorunu ('+nice(i,wrong.score)+') sildi. Doğrusunu gir.'}))
   bindSettings(i)
   $('score').value=depthOnly?pending.replace(/ m$/,''):pending
   $('score').oninput=preview
@@ -1056,6 +1074,7 @@ function move(n){
   d.setUTCDate(d.getUTCDate()+n)
   day=dates.format(d)
   players=[]
+  voids=[]
   me=null
   render()
   sync()
@@ -1139,7 +1158,7 @@ function importBox(initial=''){
         catch{$('error').textContent='Tarayıcıya kaydedilemedi.';return}
         $('modal').close()
         day=date
-        players=[];me=null;render()
+        players=[];voids=[];me=null;render()
         await sync()
         notice('Arkadaş sonucu bu tarayıcıya kaydedildi.')
       }
@@ -1158,7 +1177,7 @@ function updateDay(){
   const now=today()
   if(current!==now&&day===current){
     if($('modal').open)return
-    day=now;me=null;players=[];render()
+    day=now;me=null;players=[];voids=[];render()
   }
   current=now
   sync()
