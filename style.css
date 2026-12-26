@@ -225,3 +225,9 @@ article.long h2{font-size:25px;line-height:41px}
 #content .result{margin:0 0 8px;font-size:30px;font-weight:900;color:var(--ink);letter-spacing:-.03em}
 .details button{display:block;margin-top:8px;padding:5px 9px;font-size:12px;border-width:1px;border-radius:8px}
 #voids p{margin:10px 2px 0;font-size:13px}
+/* Only the content scrolls. The cross above it and the message below it are always in reach. */
+html:has(#modal[open]){overflow:hidden}
+#modal[open]{display:flex;flex-direction:column;top:var(--top,0px);bottom:var(--low,0px);max-height:min(90dvh,calc(100% - var(--top,0px) - var(--low,0px) - 16px));overflow:hidden}
+#content{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;margin:-4px;padding:4px}
+#close{z-index:1;background:var(--paper)}
+#error{flex:none;margin:12px 0 0;max-height:40%;overflow:auto}

@@ -64,7 +64,11 @@ function saved(){
 }
 // The same sites have extra puzzles that are not the daily one everybody plays.
 const extraPuzzle=text=>/\b(?:minellion|size it up)\s+unlimited\b|\bsize it up:/i.test(text)
+// Vexle has two daily games: the flag drawing in percent and the guessing in tries. A group's card holds one of them.
+const otherVexle=(i,text)=>i>=builtin&&/^vexle$/i.test(games[i][0])&&games[i].lower!==null&&/\bvexle\s+(?:#|daily draw)/i.test(text)&&games[i].lower!==(/\bvexle\s+#/i.test(text)?1:0)
 function unread(text){
+  const vexle=games.findIndex((g,i)=>otherVexle(i,text))
+  if(vexle>=0)return 'Bu, Vexle’ın diğer oyunu. Grubunuz '+(games[vexle].lower?'bayrak tahmin etme oyununu (3/6 gibi)':'Daily Draw oyununu (yüzde)')+' oynuyor.'
   if(extraPuzzle(text))return 'Bu, günün oyunu değil. Günlük oyunun sonucunu yapıştır.'
   const seen=text.trim().replace(/\s+/g,' ')
   return seen?'Bu metinde skor bulamadım: “'+seen.slice(0,60)+(seen.length>60?'…':'')+'”. Skoru elle girebilirsin.':'Panoda metin yok. Oyunda önce sonucu kopyala.'
@@ -140,7 +144,7 @@ function review(raw){
   }
 }
 function pasteBox(error=''){
-  openBox('Sonucu yapıştır','<label>Oyunun paylaşım metni<textarea id="quickText" autofocus rows="3" placeholder="Buraya yapıştır"></textarea></label><button class="dark" id="inspect">Kontrol et</button>')
+  openBox('Sonucu yapıştır','<label>Oyunun paylaşım metni<textarea id="quickText" '+(error?'':'autofocus ')+'rows="3" placeholder="Buraya yapıştır"></textarea></label><button class="dark" id="inspect">Kontrol et</button>')
   $('error').textContent=error
   $('quickText').onpaste=e=>{
     if(!e.clipboardData)return
@@ -790,9 +794,19 @@ function openBox(title,html){
     // Hidden again on submit, so the phone still offers to save it as a password.
     input.form.addEventListener('submit',()=>show(false))
   }
+  $('content').scrollTop=0
   if(!$('modal').open) $('modal').showModal()
 }
 $('close').onclick=()=>$('modal').close()
+// The phone's keyboard covers the page without making it smaller. The dialog stays in the part that can be seen.
+function fitDialog(){
+  const v=window.visualViewport, zoomed=!v||v.scale>1.01, all=document.documentElement.clientHeight
+  $('modal').style.setProperty('--top',zoomed?'0px':Math.max(0,v.offsetTop)+'px')
+  $('modal').style.setProperty('--low',zoomed?'0px':Math.max(0,all-v.offsetTop-v.height)+'px')
+}
+window.visualViewport?.addEventListener('resize',fitDialog)
+window.visualViewport?.addEventListener('scroll',fitDialog)
+fitDialog()
 $('modal').onclose=()=>{
   if(!$('modal').open){sessionStorage.removeItem('returnGame');$('content').replaceChildren();handleIncoming()}
 }
@@ -898,10 +912,14 @@ function anyScore(value){
   m=hit('(?<!\\d)\\d{1,2}(?::\\d\\d){1,2}(?!\\d)')
   if(m)return m[0]
   const rest=text.match(new RegExp(n,'g'))||[]
-  return rest.length===1?rest[0]:''
+  if(rest.length)return rest.length===1?rest[0]:''
+  // "Vexle Daily Draw #196 / F 20%": the percentage is the result when there is no other number.
+  const percent=[...value.slice(0,4096).replace(/https?:\/\/\S+/g,' ').matchAll(/(?<![\d.,])(\d{1,3}(?:[.,]\d{1,2})?)\s*%/g)]
+  return percent.length===1&&parseFloat(percent[0][1])<=100?percent[0][1]+'/100':''
 }
 function parse(i,value){
   if(value.includes('Mağdurs •'))return ''
+  if(otherVexle(i,value))return ''
   if(i>=builtin)return cleanScore(i,value)||anyScore(value)
   if(i>3){
     if(extraPuzzle(value))return ''
@@ -1002,6 +1020,8 @@ function edit(i,pending='',rows=''){
     $('score').value=cleanScore(i,parse(i,text))
     keep(text)
     $('error').textContent=$('score').value?'':unread(text)
+    // Without a result the keyboard goes away, so the message and the buttons are in sight.
+    if(!$('score').value)$('paste').blur()
   }
   // The whole share text pasted into the result box works too.
   if(i>1)$('score').onpaste=e=>{
