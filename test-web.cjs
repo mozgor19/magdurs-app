@@ -47,7 +47,7 @@ async function run(){
   if(paste)await p.fill('#paste',v)
   else if(i<2)await p.selectOption('#score',v)
   else await p.fill('#score',v)
-  await p.click('form button.dark')
+  await p.click('form button.dark');await p.click('#sure')
   await p.waitForSelector('#modal',{state:'hidden'})
  }
  async function api(p,changes){
@@ -88,8 +88,7 @@ async function run(){
  assert.deepEqual(hidden.scores,['','','',''])
  await score(a,0,'4/6')
  await a.waitForSelector('tbody span:text-is("5/6")')
- await score(c,0,'3/6')
- await a.waitForSelector('tbody span:text-is("3/6")')
+ assert.equal((await api(c,{action:'save',game:0,score:'3/6'}))[0],409);assert.equal((await api(c,{action:'save',game:0,score:''}))[0],409);assert.equal((await api(c,{action:'save',game:0,score:'5/6'}))[0],200)
  assert.equal(await a.locator('#heads .who').count(),2)
  assert(!(await a.innerText('#rows')).includes('600'))
  await score(a,2,'Krillion 500 m',true)
@@ -104,7 +103,7 @@ async function run(){
  assert.equal(await a.locator('iframe').getAttribute('src'),'https://wordleturkce.bundle.app/')
  await a.click('#close')
  assert.deepEqual(await a.locator('article a').evaluateAll(a=>a.map(e=>e.href)),['https://www.nytimes.com/games/wordle/index.html','https://krillion.io/','https://fevkaladle.com/nadidle/'])
- console.log('OK two-way live scores, edit, hidden API, sharing stub, game routing')
+ console.log('OK two-way live scores, final once saved, hidden API, sharing stub, game routing')
  await a.clock.fastForward('07:00')
  await a.waitForSelector('#day:text-is("2 Ocak 2026")')
  await a.waitForSelector('#progress:has-text("0 / 4")')

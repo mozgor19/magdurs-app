@@ -94,6 +94,7 @@ function gridIn(i,text,score){
   const rows=text.replace(/\uFE0F/g,'').match(new RegExp('['+tiles[i]+']{'+(i<2||i===4?5:7)+'}'+(i===4?' (?:100|[1-9]?\\d)(?!\\d)':''),'gu'))||[]
   return score&&rows.length===(i<2?Number(score[0])||6:i===4?5:1)?rows.join('\n'):''
 }
+const finalNote='Kaydettikten sonra değiştiremez ve silemezsin. Arkadaşlarının skorları açılır.'
 function review(raw){
   const text=raw.trim()
   if(!text||text.length>4096){
@@ -113,7 +114,7 @@ function review(raw){
     return
   }
   const rows=candidates.map((score,i)=>gridIn(i,text,score))
-  openBox('Sonucu kontrol et','<form><p id="where"></p><label>Oyun<select id="which" required><option value="">Oyun seç</option></select></label><label>Skor<input id="suggestion" readonly required></label><pre class="grid"></pre><p id="replace"></p><button class="dark" id="accept" disabled>Kaydet</button> <button type="button" id="again">Yeniden yapıştır</button></form>')
+  openBox('Emin misin?','<form><p id="where"></p><label>Oyun<select id="which" required><option value="">Oyun seç</option></select></label><label>Skor<input id="suggestion" readonly required></label><pre class="grid"></pre><p id="replace"></p><button class="dark" id="accept" disabled>Eminim, kaydet</button> <button type="button" id="again">Yeniden yapıştır</button></form>')
   $('where').textContent=title+' • '+label()+' • '+me.name
   const select=$('which')
   for(const [i,score] of candidates.entries()){
@@ -122,9 +123,9 @@ function review(raw){
   select.onchange=()=>{
     const i=select.value
     $('suggestion').value=candidates[i]||''
-    $('accept').disabled=!candidates[i]
+    $('accept').disabled=!candidates[i]||!!me.scores[i]
     drawGrid($('content').querySelector('.grid'),rows[i]||'')
-    $('replace').textContent=me.scores[i]?'Bu oyunun mevcut sonucu güncellenecek.':''
+    $('replace').textContent=me.scores[i]?'Bu oyunun skorunu zaten girdin: '+nice(i,me.scores[i])+'. Kaydedilen skor değiştirilemez.':candidates[i]?finalNote:''
   }
   if(chosen>=0)select.value=String(chosen)
   select.onchange()
@@ -576,7 +577,7 @@ function render(){
     const target=standalone?'':' target="_blank"'
     const open=framed.includes(i)?'<button class="dark">Oyna</button>':'<a'+target+' rel="noopener noreferrer">Oyna ↗</a>'
     if(i>=builtin)card.style.background=['#ffe298','#b8dffa','#dbccff','#ffcbc0','#d6e3a5','#bce8cd'][i%6]
-    card.innerHTML=art(i)+'<small></small><h2></h2><b></b><p class="leader"></p><div>'+(day===today()?open:'')+'<button>'+(score?'Düzenle':'＋ Sonuç ekle')+'</button></div>'
+    card.innerHTML=art(i)+'<small></small><h2></h2><b></b><p class="leader"></p><div>'+(day===today()?open:'')+'<button>'+(score?'Sonucum':'＋ Sonuç ekle')+'</button></div>'
     card.querySelector('small').textContent=lang
     card.querySelector('h2').textContent=card.querySelector('h2').title=name
     card.classList.toggle('long',[...name].length>11)
@@ -590,6 +591,7 @@ function render(){
       else{
         card.querySelector('a').href=url
         card.querySelector('a').onclick=()=>{
+          if(me?.scores[i])return
           edit(i)
           if(standalone)sessionStorage.setItem('returnGame',JSON.stringify({i:games[i].id,day,hash:location.hash}))
         }
@@ -917,12 +919,47 @@ function parse(i,value){
   const depth=depths[0]
   return depth?depth[0].trim():/^\d+(?:[.,]\d+)*(?:\s*(?:puan|points?))?$/i.test(value.trim())?value.trim():''
 }
-function edit(i,pending=''){
-  const old=me?.scores[i]||'', id=games[i].id, custom=i>=builtin
+// Who wins and removing the game, for whoever added it and the group's owner.
+const settingsHtml=i=>i>=builtin&&(games[i].mine||admin)?'<details><summary>Oyun ayarları</summary><label>Kim kazanır?<select id="lower"><option value="" hidden>İlk sonuçla belli olur</option><option value="1">En az olan (deneme, hamle, süre)</option><option value="0">En çok olan (puan)</option></select></label><button type="button" id="drop">Oyunu gruptan çıkar</button></details>':''
+function bindSettings(i){
+  if(!$('lower'))return
+  const id=games[i].id
+  $('lower').value=games[i].lower===null?'':String(games[i].lower)
+  $('lower').onchange=async()=>{if(await sync({action:'tune',game:id,lower:Number($('lower').value)}))notice('Kaydedildi.')}
+  $('drop').onclick=async()=>{
+    if(confirm('Oyun bu gruptan çıkarılsın mı? Aynı linkle geri eklersen sonuçları da geri gelir.')&&await sync({action:'drop',game:id})){$('modal').close();notice('Oyun gruptan çıkarıldı.')}
+  }
+}
+// A saved result can be looked at, not changed: it has already opened the friends' results.
+function ownResult(i){
+  openBox(games[i][0]+' sonucun','<p class="result"></p><pre class="grid"></pre><p>🔒 Kaydedilen skor değiştirilemez.</p>'+(companion?'<button class="dark" id="toTable">Tabloyu gör</button>':'')+settingsHtml(i))
+  $('content').querySelector('.result').textContent=nice(i,me.scores[i])
+  drawGrid($('content').querySelector('.grid'),me.grids?.[i]||'')
+  if($('toTable'))$('toTable').onclick=()=>{$('modal').close();goPage('table')}
+  bindSettings(i)
+}
+// The last question before a result is saved for good.
+function sure(i,score,grid){
+  const id=games[i].id
+  openBox('Emin misin?','<p id="where"></p><p class="result"></p><pre class="grid"></pre><p>'+finalNote+'</p><button class="dark" id="sure">Eminim, kaydet</button> <button id="back">Geri dön</button>')
+  $('where').textContent=games[i][0]+' • '+label()
+  $('content').querySelector('.result').textContent=nice(i,score).replace(/^\+/,'')
+  drawGrid($('content').querySelector('.grid'),grid)
+  $('back').onclick=()=>edit(i,score,grid)
+  $('sure').onclick=async()=>{
+    if(await sync({game:id,score,grid})){
+      $('modal').close()
+      saved()
+    }
+  }
+}
+function edit(i,pending='',rows=''){
+  if(me?.scores[i])return ownResult(i)
+  const custom=i>=builtin
   // Nadidle only shares straight to WhatsApp, there is no text to copy.
   const depthOnly=i===3
   // Rows belong to one exact score. Changing the score by hand drops them.
-  let grid=me?.grids?.[i]||'', gridScore=old
+  let grid=rows, gridScore=pending
   function keep(text){
     gridScore=cleanScore(i,parse(i,text))
     grid=gridIn(i,text,gridScore)
@@ -931,16 +968,9 @@ function edit(i,pending=''){
   function preview(){
     drawGrid($('content').querySelector('.grid'),grid&&cleanScore(i,$('score').value+(depthOnly?' m':''))===gridScore?grid:'')
   }
-  openBox(games[i][0]+' sonucu','<form>'+(depthOnly?'':'<label>Paylaşım metnini yapıştır<textarea id="paste" rows="3" placeholder="Oyundan kopyaladığın metin"></textarea></label>')+'<label>'+(depthOnly?'Kaç metre?':'Sonuç')+(i<2?'<select id="score" required><option value="">Deneme sayısı</option>'+[1,2,3,4,5,6,'X'].map(n=>'<option>'+n+'/6</option>').join('')+'</select>':depthOnly?'<input id="score" required maxlength="8" inputmode="numeric" autocomplete="off" placeholder="350" autofocus>':'<input id="score" required  '+(i>3&&!custom?'inputmode="numeric" ':'')+'placeholder="Örneğin '+(custom?'4/6 veya 1250':i===4?412:i===5?87:375)+'">')+'</label><p>'+(depthOnly?'Oyun sonunda indiğin derinliği yaz. 1 puan = 10 m. WhatsApp’a gönderdiğin Nadidle mesajını da buraya yapıştırabilirsin.':i===4?'Beş turun toplam puanını yaz (en fazla 500) veya metni yapıştır. Metinle renkli kareler de görünür.':i===5?'Kaç blok kazdığını yaz veya metni yapıştır. Metinle renkli kareler de görünür.':i===2?'Oyundaki puanını yaz veya metni yapıştır. Tabloda metre olarak görünür: 1 puan = 10 m.':custom?'Metni yapıştır, sonuç kendiliğinden okunur. Okunmazsa elle yaz: 4/6, X/6, 1250 gibi.':'Metni yapıştırırsan renkli kareler de tabloda görünür.')+'</p><pre class="grid"></pre><button class="dark">Kaydet</button> '+(old?'<button type="button" id="remove">Sil</button>':'')+'</form>'
-    +(custom&&(games[i].mine||admin)?'<details><summary>Oyun ayarları</summary><label>Kim kazanır?<select id="lower"><option value="" hidden>İlk sonuçla belli olur</option><option value="1">En az olan (deneme, hamle, süre)</option><option value="0">En çok olan (puan)</option></select></label><button type="button" id="drop">Oyunu gruptan çıkar</button></details>':''))
-  if($('lower')){
-    $('lower').value=games[i].lower===null?'':String(games[i].lower)
-    $('lower').onchange=async()=>{if(await sync({action:'tune',game:id,lower:Number($('lower').value)}))notice('Kaydedildi.')}
-    $('drop').onclick=async()=>{
-      if(confirm('Oyun bu gruptan çıkarılsın mı? Aynı linkle geri eklersen sonuçları da geri gelir.')&&await sync({action:'drop',game:id})){$('modal').close();notice('Oyun gruptan çıkarıldı.')}
-    }
-  }
-  $('score').value=depthOnly?(pending||old).replace(/ m$/,''):pending||old
+  openBox(games[i][0]+' sonucu','<form>'+(depthOnly?'':'<label>Paylaşım metnini yapıştır<textarea id="paste" rows="3" placeholder="Oyundan kopyaladığın metin"></textarea></label>')+'<label>'+(depthOnly?'Kaç metre?':'Sonuç')+(i<2?'<select id="score" required><option value="">Deneme sayısı</option>'+[1,2,3,4,5,6,'X'].map(n=>'<option>'+n+'/6</option>').join('')+'</select>':depthOnly?'<input id="score" required maxlength="8" inputmode="numeric" autocomplete="off" placeholder="350" autofocus>':'<input id="score" required  '+(i>3&&!custom?'inputmode="numeric" ':'')+'placeholder="Örneğin '+(custom?'4/6 veya 1250':i===4?412:i===5?87:375)+'">')+'</label><p>'+(depthOnly?'Oyun sonunda indiğin derinliği yaz. 1 puan = 10 m. WhatsApp’a gönderdiğin Nadidle mesajını da buraya yapıştırabilirsin.':i===4?'Beş turun toplam puanını yaz (en fazla 500) veya metni yapıştır. Metinle renkli kareler de görünür.':i===5?'Kaç blok kazdığını yaz veya metni yapıştır. Metinle renkli kareler de görünür.':i===2?'Oyundaki puanını yaz veya metni yapıştır. Tabloda metre olarak görünür: 1 puan = 10 m.':custom?'Metni yapıştır, sonuç kendiliğinden okunur. Okunmazsa elle yaz: 4/6, X/6, 1250 gibi.':'Metni yapıştırırsan renkli kareler de tabloda görünür.')+'</p><pre class="grid"></pre><button class="dark">Kaydet</button></form>'+settingsHtml(i))
+  bindSettings(i)
+  $('score').value=depthOnly?pending.replace(/ m$/,''):pending
   $('score').oninput=preview
   preview()
   function extract(text){
@@ -981,7 +1011,7 @@ function edit(i,pending=''){
     }
   }
 
-  async function save(score){
+  function save(score){
     if(depthOnly&&/^\d+$/.test(score)&&score%10){$('error').textContent=score<=700?'Derinlik 10’un katı olur. '+score+' puansa '+score*10+' yaz.':'Geçerli bir derinlik gir. 10’un katı ve en fazla 7000.';return}
     if(score&&!cleanScore(i,score)&&parse(i,score)){
       keep(score)
@@ -990,17 +1020,12 @@ function edit(i,pending=''){
     if(score&&!cleanScore(i,score)){ $('error').textContent=i===4?'Puanını yaz. Örneğin 412 (en fazla 500).':i===5?'Kazdığın blok sayısını yaz. Örneğin 87 (en fazla 210).':custom?'Sonucu 4/6, X/6 veya 1250 gibi yaz.':i===2?'Puanını yaz. Örneğin 375 (en fazla 700).':'Geçerli bir sonuç gir. Örneğin 350.';return }
     if(!me)return profile(()=>edit(i,score))
     const value=cleanScore(i,score)
-    if(await sync({game:id,score:value,grid:value===gridScore?grid:''})){
-      $('modal').close()
-      if(score)saved()
-      else notice(signedIn&&known().length>1?'Sonuç bütün gruplarından silindi.':'Sonuç silindi')
-    }
+    sure(i,value,value===gridScore?grid:'')
   }
   $('content').querySelector('form').onsubmit=e=>{
     e.preventDefault()
     if($('score').value.trim()) save($('score').value.trim())
   }
-  if(old) $('remove').onclick=()=>{if(confirm('Bu sonucu silmek istiyor musun?')) save('')}
 }
 function shareBox(title,message,note){
   openBox(title,'<p id="note"></p><textarea id="message" rows="6" readonly></textarea><button id="copy" class="dark">Kopyala</button> '+(navigator.share?'<button id="send">Paylaş ↗</button>':''))

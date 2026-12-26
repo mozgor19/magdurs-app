@@ -168,10 +168,10 @@ async function processRequest(data,env,ip){
   const everywhere=`SELECT room,id FROM members WHERE revoked=0 AND ((room=? AND id=(${actor}))
     OR account=(SELECT account FROM members WHERE room=? AND id=(${actor})))`
   const everywhereArgs=[room,...auth,room,...auth]
-  // The day's results follow the player into a new group.
+  // The day's results follow the player into a new group, and back into one they had left.
   const carry=(id,account)=>q(`INSERT OR IGNORE INTO scores(room,member,day,game,value,grid,outof)
     SELECT ?,?,s.day,s.game,s.value,s.grid,s.outof FROM scores s JOIN members m ON m.room=s.room AND m.id=s.member
-    WHERE m.account=? AND m.revoked=0 AND m.room<>? AND s.day=?`,room,id,account,room,day)
+    WHERE m.account=? AND s.day=? ORDER BY m.revoked`,room,id,account,day)
   let extra={}
   if(action==='stats'){
     const me=await q(actor,...auth).first('id')
@@ -267,25 +267,22 @@ async function processRequest(data,env,ip){
   }else if(action==='save'){
     const {game,score}=data
     requireInput(added(game)||Number.isInteger(game)&&game>=0&&game<units.length)
-    if(score===''){
-      await q(`DELETE FROM scores WHERE day=? AND game=? AND (room,member) IN (${everywhere})`,day,game,...everywhereArgs).run()
-    }else if(added(game)){
-      const {value,outof,lower}=resultOf(score), grid=rowsOf(data.grid)
-      if(!await q(`SELECT 1 FROM room_games WHERE room=? AND game=? AND EXISTS (${actor})`,room,game,...auth).first())
-        return await q(actor,...auth).first()?reply('Bu oyun artık grupta yok. Sayfayı yenile.',409):denied()
+    if(added(game)&&!await q(`SELECT 1 FROM room_games WHERE room=? AND game=? AND EXISTS (${actor})`,room,game,...auth).first())
+      return await q(actor,...auth).first()?reply('Bu oyun artık grupta yok. Sayfayı yenile.',409):denied()
+    // A result opens the friends' results, so it is final: no change, no deletion, not even through another group or after leaving one.
+    const {value,outof,lower}=score===''?{}:added(game)?resultOf(score):{value:valueOf(game,score),outof:null}
+    const grid=score===''?null:added(game)?rowsOf(data.grid):gridOf(game,score,data.grid)
+    const held=await q(`SELECT s.value,s.outof FROM scores s JOIN members m ON m.room=s.room AND m.id=s.member
+      WHERE s.day=? AND s.game=? AND ((m.room=? AND m.id=(${actor})) OR m.account=(SELECT account FROM members WHERE room=? AND id=(${actor})))
+      ORDER BY m.revoked LIMIT 1`,day,game,...everywhereArgs).first()
+    if(held&&(held.value!==value||held.outof!==outof))
+      return reply('Bu oyunun skorunu zaten girdin: '+(added(game)?written(held.value,held.outof):format(game,held.value))+'. Kaydedilen skor değiştirilemez.',409)
+    if(score!==''){
+      const batch=[q(`INSERT INTO scores(room,member,day,game,value,grid,outof)
+        SELECT room,id,?,?,?,?,? FROM (${everywhere}) WHERE true ON CONFLICT(room,member,day,game) DO NOTHING`,day,game,value,grid,outof,...everywhereArgs)]
       // The first result settles who wins in every group that has not decided.
-      await env.DB.batch([
-        q(`UPDATE room_games SET lower=? WHERE game=? AND lower IS NULL AND room IN (SELECT room FROM (${everywhere}))`,lower,game,...everywhereArgs),
-        q(`INSERT INTO scores(room,member,day,game,value,grid,outof)
-          SELECT room,id,?,?,?,?,? FROM (${everywhere}) WHERE true
-          ON CONFLICT(room,member,day,game) DO UPDATE SET value=excluded.value,grid=excluded.grid,outof=excluded.outof
-          WHERE scores.value<>excluded.value OR scores.grid IS NOT excluded.grid OR scores.outof IS NOT excluded.outof`,day,game,value,grid,outof,...everywhereArgs)
-      ])
-    }else{
-      await q(`INSERT INTO scores(room,member,day,game,value,grid)
-        SELECT room,id,?,?,?,? FROM (${everywhere}) WHERE true
-        ON CONFLICT(room,member,day,game) DO UPDATE SET value=excluded.value,grid=excluded.grid
-        WHERE scores.value<>excluded.value OR scores.grid IS NOT excluded.grid`,day,game,valueOf(game,score),gridOf(game,score,data.grid),...everywhereArgs).run()
+      if(added(game))batch.push(q(`UPDATE room_games SET lower=? WHERE game=? AND lower IS NULL AND room IN (SELECT room FROM (${everywhere}))`,lower,game,...everywhereArgs))
+      await env.DB.batch(batch)
     }
   }else if(action==='suggest'||action==='adopt'){
     const me=await q(actor,...auth).first('id')

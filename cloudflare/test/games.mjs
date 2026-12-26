@@ -106,16 +106,16 @@ try{
  }
  assert.deepEqual(await p.evaluate(()=>[['45 guesses'],['Mini 0:45'],['Skor: 1.250'],['412 puan'],['merhaba'],['a 1 b 2']].map(([t])=>cleanScore(6,parse(6,t)))),['+45','+45','1250','412','',''])
  // The text of a game lands on that game, with its rows, also when typed by hand.
- await p.evaluate(t=>review(t),texts[0][1]);await p.click('#accept');await p.waitForSelector('#modal',{state:'hidden'})
+ await p.evaluate(t=>review(t),texts[5][1].replace('X/6','4/6'));await p.click('#accept');await p.waitForSelector('#modal',{state:'hidden'})
  // Saving offers the table, where the friends' results are.
  await p.click('#toast button:text-is("Tabloyu gör")');assert.equal(await p.isVisible('#cards'),false);assert.equal(await p.textContent('#title'),'Grup tablosu');assert.equal(await p.textContent('#toast'),'')
  assert.equal(await p.evaluate(()=>new Set([...document.querySelectorAll('#tabs button')].map(b=>Math.round(b.offsetHeight))).size),1)
- await row(p,'Worldle').locator('td[data-player=Ada] span:text-is("4/6")').waitFor()
- await row(p,'Worldle').locator('button').click();assert.equal(await p.locator('.details .grid').first().textContent(),'🟩🟩🟩🟩⬛↗\uFE0F\n🟩🟩🟩🟩🟩🎉')
+ await row(p,'Eradle').locator('td[data-player=Ada] span:text-is("4/6")').waitFor()
+ await row(p,'Eradle').locator('button').click();assert.equal(await p.locator('.details .grid').first().textContent(),'🟨⬆\uFE0F🟧⬇\uFE0F🟥⬆\uFE0F')
  await p.click('#tabPlay');await p.locator('article:has(h2:text-is("TimeGuessr")) button:last-child').click();await p.fill('#score','abc');await p.click('form button.dark');await p.waitForSelector('#error:has-text("4/6, X/6")')
- await p.fill('#score','38.123/50.000');await p.click('form button.dark');await p.waitForSelector('#modal',{state:'hidden'});await p.waitForTimeout(100);await shot(p,'39-kaydedildi',{});await p.click('#tabTable');assert.equal(await p.textContent('#toast'),'');await row(p,'TimeGuessr').locator('span:text-is("38.123")').waitFor();assert.match(await row(p,'TimeGuessr').innerText(),/50\.000 üzerinden/)
+ await p.fill('#score','38.123/50.000');await p.click('form button.dark');await p.click('#sure');await p.waitForSelector('#modal',{state:'hidden'});await p.waitForTimeout(100);await shot(p,'39-kaydedildi',{});await p.click('#tabTable');assert.equal(await p.textContent('#toast'),'');await row(p,'TimeGuessr').locator('span:text-is("38.123")').waitFor();assert.match(await row(p,'TimeGuessr').innerText(),/50\.000 üzerinden/)
  const wa=new URL(await p.getAttribute('#whatsapp','href')).searchParams.get('text')
- assert(wa.includes('Minellion  —\nWorldle  4/6\n🟩🟩🟩🟩⬛↗\uFE0F\n')&&wa.includes('TimeGuessr  38.123/50.000')&&!wa.includes('Angle'))
+ assert(wa.includes('Minellion  —\nWorldle  X/6\nTravle  2\n')&&wa.includes('Eradle  4/6\n🟨⬆\uFE0F🟧⬇\uFE0F🟥⬆\uFE0F')&&wa.includes('TimeGuessr  38.123/50.000')&&!wa.includes('Angle'))
  // Size It Up: the squares and the numbers of every row stand under each other.
  await post(a,'save',{game:4,score:'226 puan',grid:'⬜⬜⬜⬜⬜ 0\n🟥🟥🟥🟥🟥 93\n⬜⬜⬜⬜⬜ 0\n🟥🟥🟥🟥⬜ 100\n🟥🟥🟥⬜⬜ 33'})
  await post(b,'save',{game:4,score:'270 puan',grid:'🟥⬜⬜⬜⬜ 19\n🟥🟥🟥🟥🟥 91\n🟥🟥⬜⬜⬜ 30\n🟥🟥🟥🟥🟥 100\n🟥🟥🟥⬜⬜ 30'})

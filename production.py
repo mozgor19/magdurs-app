@@ -74,6 +74,8 @@ def application(secret, domain):
             return send(server.handle(body))
         except PermissionError:
             return send("Üyelik veya geçerli davet gerekli.",403)
+        except server.Final:
+            return send("Bu oyunun skorunu zaten girdin. Kaydedilen skor değiştirilemez.",409)
         except sqlite3.IntegrityError:
             return send("Bu ad kullanılıyor.",409)
         except sqlite3.Error:

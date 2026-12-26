@@ -57,6 +57,10 @@ def label(value):
     return result
 
 
+class Final(Exception):
+    """A saved result opens the friends' results, so it cannot change any more."""
+
+
 def digest(code):
     return hashlib.sha256(code.encode()).hexdigest()
 
@@ -118,14 +122,15 @@ def transact(db, data, room, token, day, action):
         game, value = data["game"], data["score"]
         if type(game) is not int or game not in range(4) or not isinstance(value,str):
             raise ValueError
-        if value == "":
-            db.execute("DELETE FROM scores WHERE room=? AND token=? AND day=? AND game=?",
-                       (room,token,day,game))
-        else:
-            score = safe_score(game,value)
-            if not score:
-                raise ValueError
-            db.execute("INSERT OR REPLACE INTO scores VALUES(?,?,?,?,?)", (room,token,day,game,score))
+        score = safe_score(game,value) if value else ""
+        if value and not score:
+            raise ValueError
+        held = db.execute("SELECT score FROM scores WHERE room=? AND token=? AND day=? AND game=?",
+                          (room,token,day,game)).fetchone()
+        if held and safe_score(game,held[0]) != score:
+            raise Final
+        if score and not held:
+            db.execute("INSERT INTO scores VALUES(?,?,?,?,?)", (room,token,day,game,score))
     elif action != "read":
         raise ValueError
 
@@ -197,6 +202,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(handle(json.loads(self.rfile.read(size))))
         except PermissionError:
             self.reply("Üyelik gerekli. Tek kullanımlık davet bağlantısını kontrol et.",403)
+        except Final:
+            self.reply("Bu oyunun skorunu zaten girdin. Kaydedilen skor değiştirilemez.",409)
         except sqlite3.IntegrityError:
             self.reply("Bu ad kullanılıyor. Başka bir ad seç.",409)
         except sqlite3.Error:

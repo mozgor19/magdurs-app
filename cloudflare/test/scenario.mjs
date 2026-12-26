@@ -6,7 +6,7 @@ const b=await chromium.launch()
  const errors=[]
  const day='2026-01-01'
  try{
- async function device(mobile){
+ async function device(mobile,day='2026-01-01'){
   const p=await b.newPage({viewport:mobile?{width:375,height:812}:{width:1280,height:850},isMobile:mobile,hasTouch:mobile,timezoneId:'Europe/Istanbul'})
   await p.clock.install({time:new Date(day+'T20:54:00Z')})
   p.setDefaultTimeout(22000)
@@ -21,7 +21,7 @@ const b=await chromium.launch()
   await p.click('form button.dark')
   await p.waitForSelector('#profile:text-is("'+name+'")')
   await p.click('#setup')
-  if(name==='Ada')await p.click('form button.dark')
+  if(name!=='Bora')await p.click('form button.dark')
   await p.waitForSelector('#club:visible')
   await p.waitForSelector('#modal',{state:'hidden'})
  }
@@ -30,9 +30,9 @@ const b=await chromium.launch()
   if(paste)await p.fill('#paste',v)
   else if(i<2)await p.selectOption('#score',v)
   else await p.fill('#score',v)
-  await p.click('form button.dark')
-  await p.waitForSelector('#modal',{state:'hidden'})
+  await p.click('form button.dark');await agree(p)
  }
+ const agree=async p=>{await p.click('#sure');await p.waitForSelector('#modal',{state:'hidden'})}
  async function api(p,changes){
   return p.evaluate(async ({changes,day})=>{
     const room=location.hash.slice(1,33)
@@ -79,8 +79,6 @@ const b=await chromium.launch()
  assert.deepEqual(await states(a,0),['—','—','—','—','—','—'])
  await score(a,0,'4/6')
  await a.waitForSelector('tbody span:text-is("5/6")',{state:'attached'})
- await score(c,0,'3/6')
- await a.waitForSelector('tbody span:text-is("3/6")',{state:'attached'})
  assert.match(await a.getAttribute('#whatsapp','href'),/^https:\/\/api\.whatsapp\.com\/send\?text=/)
  const message=async p=>new URL(await p.getAttribute('#whatsapp','href')).searchParams.get('text')
  assert.equal(await message(a),'Mağdurs • 2026-01-01\nAda\n\nWordle TR  4/6\nWordle EN  —\nKrillion  —\nNadidle  —\nSize It Up  —\nMinellion  —')
@@ -91,100 +89,42 @@ const b=await chromium.launch()
  await a.waitForSelector('tbody span:text-is("600")',{state:'attached'})
  assert.equal(await a.evaluate(()=>document.body.scrollWidth),375)
  assert.equal(await c.evaluate(()=>document.body.scrollWidth),1280)
- // Krillion's real share text, in either box and in the quick paste, plus plain points.
  const real='Krillion #100 🦐\n260\n\n🐟🦑🏮⬛🦑🤡🫧'
- await c.context().grantPermissions(['clipboard-read','clipboard-write'])
- const pasteInto=async(p,sel,text)=>{await p.evaluate(t=>navigator.clipboard.writeText(t),text);await p.focus(sel);await p.keyboard.press('Control+V')}
- await c.locator('article button:last-child').nth(2).click()
- for(const box of ['#paste','#score']){
-  await c.fill('#paste','');await c.fill('#score','');await pasteInto(c,box,real);assert.equal(await c.inputValue('#score'),'2600 m')
- }
- await c.fill('#score','');await c.click('#fromClipboard');await c.waitForFunction(()=>document.getElementById('score').value==='2600 m')
- await c.fill('#score',real.replaceAll('\n',' '));await c.click('form button.dark');await c.waitForSelector('#modal',{state:'hidden'})
- await c.waitForSelector('article:nth-child(3) b:text-is("2600 m")')
- for(const [text,out] of [['412','4120 m'],['0','0 m'],['600 m','600 m']])await (async()=>{
-  await c.locator('article button:last-child').nth(2).click();await c.fill('#score',text);await c.click('form button.dark')
-  await c.waitForSelector('#modal',{state:'hidden'});await c.waitForSelector('article:nth-child(3) b:text-is("'+out+'")')
- })()
- await c.locator('article button:last-child').nth(2).click();await c.fill('#score','701');await c.click('form button.dark');await c.waitForSelector('#error:has-text("en fazla 700")');await c.click('#close')
- await c.evaluate(t=>review(t),real+'\n\nhttps://krillion.io');assert.equal(await c.inputValue('#suggestion'),'2600 m');await c.click('#close')
- // Real texts of every game, built the way the games' own code builds them.
  const tr='Wordle Türkçe 1234 4/6\n\n⬛🟨⬛⬛🟩\n🟩🟩🟩🟩🟩\n\nhttps://wordleturkce.bundle.app/?force_refresh=3'
  const en='Wordle 1,643 X/6*\n\n⬛🟨⬛⬛🟩\n⬛🟨⬛⬛🟩'
  const nad='Nadidle #7 · 440 puan · 4.400 m\n🟦🟪🟪🟦🟪🟪🟥\nBen 4.400 metreye daldım, bugün dalanların %91’inden derine. Sen daha derine inebilir misin?\nhttps://fevkaladle.com/nadidle/k/7-440-91-mnnknns?s=wa'
  const size='Size It Up #58\n\nScore: 412/500\n\n🟥🟥🟥🟥🟥 97\n🟥🟥🟥🟥⬜ 82\n🟥🟥🟥🟥🟥 100\n🟥🟥🟥⬜⬜ 60\n🟥🟥🟥🟥⬜ 73\n\nhttps://magnitudle.com/size-it-up'
  const mine='Minellion #50\n87 blocks · Y -23 (Deepslate)\n🟫⬜🟨🟦🟪🟧⬛\nhttps://minellion.io/d/abc123'
- for(const [text,game,value] of [[tr,'0','4/6'],[tr.normalize('NFD').replaceAll('\n','\r\n'),'0','4/6'],[en,'1','X/6'],[real,'2','2600 m'],[nad,'3','4400 m'],[size,'4','412 puan'],[mine,'5','87 blok']]){
-  await c.evaluate(t=>review(t),text)
-  assert.deepEqual([await c.inputValue('#which'),await c.inputValue('#suggestion')],[game,value]);await c.click('#close')
- }
- // Wrong box: the right game opens. Unreadable text is quoted back.
- await c.locator('article button:last-child').nth(0).click();await pasteInto(c,'#paste',real)
- assert.deepEqual([await c.inputValue('#which'),await c.inputValue('#suggestion')],['2','2600 m']);await c.click('#close')
- await c.locator('article button:last-child').nth(0).click();await c.fill('#paste',tr);assert.equal(await c.inputValue('#score'),'4/6')
- await c.fill('#paste','merhaba nasılsın');await c.waitForSelector('#error:has-text("“merhaba nasılsın”")');await c.click('#close')
- await c.locator('article button:last-child').nth(3).click();await pasteInto(c,'#score',nad);assert.equal(await c.inputValue('#score'),'4400')
- await c.fill('#score','345');await c.click('form button.dark');await c.waitForSelector('#error:has-text("3450 yaz")');await c.click('#close')
+ await c.context().grantPermissions(['clipboard-read','clipboard-write'])
+ const pasteInto=async(p,sel,text)=>{await p.evaluate(t=>navigator.clipboard.writeText(t),text);await p.focus(sel);await p.keyboard.press('Control+V')}
+
+ // Nadidle takes only metres. The question before saving can still be turned down.
  await a.locator('article button:last-child').nth(3).click()
  assert.equal(await a.locator('#paste,#fromClipboard').count(),0)
- if(process.env.SHOTS){await a.waitForTimeout(150);await a.screenshot({path:process.env.SHOTS+'/21-nadidle.png'})}
  await a.fill('#score','9999');await a.click('form button.dark');await a.waitForSelector('#error:has-text("Geçerli")')
- await a.fill('#score','350');await a.click('form button.dark');await a.waitForSelector('#modal',{state:'hidden'})
- await a.waitForSelector('article:nth-child(4) b:text-is("350 m")')
- await a.locator('article button:last-child').nth(3).click();assert.equal(await a.inputValue('#score'),'350');await a.click('#close')
- // Emoji rows: saved with the pasted score, shown in the table and the message, locked for friends, dropped when edited by hand.
- const made='Wordle Türkçe 1 3/6\n\n⬛🟨⬛⬛⬛\n🟨🟩⬛🟩⬛\n🟩🟩🟩🟩🟩\n\nhttps://wordleturkce.bundle.app/?force_refresh=3'
- const wide='⬛🟨⬛⬛⬛\n🟨🟩⬛🟩⬛\n🟩🟩🟩🟩🟩'
- const putGame=async(p,i,sel,text)=>{await p.locator('article button:last-child').nth(i).click();await pasteInto(p,sel,text);await p.waitForFunction(()=>document.querySelector('#content .grid').textContent);await p.click('form button.dark');await p.waitForSelector('#modal',{state:'hidden'})}
- await putGame(c,0,'#paste',made);await putGame(c,2,'#score',real);await putGame(c,3,'#score',nad)
- // The rows open with one button and hold every player's tiles.
- for(const p of [a,c]){await p.click('#tabTable');await p.click('#unfold');await p.click('#tabPlay')}
- const names=['Wordle TR','Wordle EN','Krillion','Nadidle','Size It Up','Minellion']
- const cell=(p,row,col)=>p.locator('#rows tr[data-game="'+names[col-1]+'"] + tr.open .details>div').filter({has:p.locator('strong:text-is("'+(row?'Bora':'Sen')+'")')}).locator('.grid')
- assert.equal(await cell(c,0,1).textContent(),wide)
- assert.equal(await cell(c,0,3).textContent(),'🐟🦑🏮⬛🦑🤡🫧');assert.equal(await cell(c,0,4).textContent(),'🟦🟪🟪🟦🟪🟪🟥')
- await a.waitForFunction(()=>document.querySelectorAll('#rows .grid').length===3)
- assert.equal(await cell(a,1,1).textContent(),wide)
- const text=await message(c)
- assert.equal(text,'Mağdurs • 2026-01-01\nBora\n\nWordle TR  3/6\n'+wide+'\n\nWordle EN  —\nKrillion  2600 m\n🐟🦑🏮⬛🦑🤡🫧\n\nNadidle  4400 m\n🟦🟪🟪🟦🟪🟪🟥\n\nSize It Up  —\nMinellion  —')
- assert.deepEqual(await a.evaluate(t=>decodeGroup(t).scores,text),['3/6','','2600 m','4400 m','',''])
- // Messages written before the two new games still import.
- assert.deepEqual(await a.evaluate(t=>decodeGroup(t).scores,text.split('\nSize It Up')[0]),['3/6','','2600 m','4400 m','',''])
- // Size It Up and Minellion: pasted, typed, out of range, other puzzles of the same sites.
- await putGame(c,4,'#paste',size);await putGame(c,5,'#score',mine)
- const rounds='🟥🟥🟥🟥🟥 97\n🟥🟥🟥🟥⬜ 82\n🟥🟥🟥🟥🟥 100\n🟥🟥🟥⬜⬜ 60\n🟥🟥🟥🟥⬜ 73'
- assert.equal(await cell(c,0,5).textContent(),rounds);assert.equal(await cell(c,0,6).textContent(),'🟫⬜🟨🟦🟪🟧⬛')
- await a.click('#tabTable');await a.click('#refresh');await a.click('#tabPlay');await a.waitForFunction(()=>document.querySelectorAll('#rows .locked').length===2)
- assert.deepEqual((await states(a,1)).slice(4),['🔒oynadı','🔒oynadı'])
- const both=await message(c);assert(both.endsWith('Size It Up  412 puan\n'+rounds+'\n\nMinellion  87 blok\n🟫⬜🟨🟦🟪🟧⬛'))
- assert.deepEqual(await a.evaluate(t=>decodeGroup(t).scores,both),['3/6','','2600 m','4400 m','412 puan','87 blok'])
- for(const [i,bad,hint,good,out] of [[4,'501','en fazla 500','500','500 puan'],[5,'211','en fazla 210','0','0 blok']]){
-  await c.locator('article button:last-child').nth(i).click();await c.fill('#score',bad);await c.click('form button.dark')
-  await c.waitForSelector('#error:has-text("'+hint+'")');await c.fill('#score',good);await c.click('form button.dark')
-  await c.waitForSelector('article:nth-child('+(i+1)+') b:text-is("'+out+'")')
- }
- for(const text of [size.replace('Up #58','Up: Pop Culture #9'),size.replace('Up #58','Up\nUnlimited'),mine.replace('Minellion','Minellion Unlimited')]){
-  await c.evaluate(t=>review(t),text);await c.waitForSelector('#error:has-text("günün oyunu değil")');await c.click('#close')
- }
- for(const [game,score,grid] of [[4,'501 puan'],[4,'412 m'],[5,'211 blok'],[6,'1 m'],[4,'412 puan',rounds.replace('97','101')],[4,'412 puan',rounds+'\n'],[4,'412 puan',rounds.split('\n').slice(1).join('\n')],[4,'412 puan',rounds.replace('97','ev')],[5,'87 blok','🟫⬜🟨']])
-  assert.equal((await api(c,{action:'save',game,score,grid}))[0],400,score+' '+grid)
- await putGame(c,4,'#paste',size);await putGame(c,5,'#paste',mine)
- await api(c,{action:'save',game:1,score:'2/6',grid:'⬛🟨⬛⬛⬛\n🟩🟩🟩🟩🟩'})
- const locked=(await api(a,{}))[1].players.find(x=>!x.me);assert.equal(locked.scores[1],'');assert.equal(locked.grids[1],'');assert.equal(locked.played[1],true)
- for(const grid of ['cevap','⬛🟨⬛⬛⬛','⬛🟨⬛⬛⬛\nKALEM',5])assert.equal((await api(c,{action:'save',game:1,score:'2/6',grid}))[0],400)
- await api(c,{action:'save',game:1,score:''})
- assert(await a.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
- // Ada 4/6, 500 m and 350 m against Bora 3/6, 2600 m and 4400 m. Wordle EN is not played by Ada.
+ await a.fill('#score','350');await a.click('form button.dark')
+ await a.waitForSelector('#content h2:text-is("Emin misin?")');assert.match(await a.textContent('#content'),/Nadidle • 1 Ocak 2026.*350 m.*değiştiremez/s)
+ if(process.env.SHOTS){await a.waitForTimeout(150);await a.screenshot({path:process.env.SHOTS+'/50-emin-misin.png'})}
+ await a.click('#back');assert.equal(await a.inputValue('#score'),'350');await a.click('#close')
+ assert.equal((await api(a,{}))[1].players[0].scores[3],'')
+ await score(a,3,'350');await a.waitForSelector('article:nth-child(4) b:text-is("350 m")')
+ // A saved result is final: the card only shows it, pasting it again is refused, and so does the server.
+ const card=a.locator('article').nth(3);assert.equal(await card.locator('button:last-child').textContent(),'Sonucum');await card.locator('button:last-child').click()
+ await a.waitForSelector('#content h2:text-is("Nadidle sonucun")');assert.equal(await a.locator('#content input,#content textarea,#content form,#remove').count(),0);assert.match(await a.textContent('#content'),/350 m.*değiştirilemez/s)
+ if(process.env.SHOTS){await a.waitForTimeout(150);await a.screenshot({path:process.env.SHOTS+'/51-sonucum.png'})}
+ await a.click('#close');await a.evaluate(t=>review(t),nad);assert.equal(await a.isDisabled('#accept'),true);assert.match(await a.textContent('#replace'),/zaten girdin: 350 m/);await a.click('#close')
+ const kept=(await api(a,{}))[1].version
+ for(const change of ['360 m',''])assert.match((await api(a,{action:'save',game:3,score:change})).join(),/^409,.*zaten girdin: 350 m\. Kaydedilen skor değiştirilemez/)
+ assert.deepEqual([(await api(a,{action:'save',game:3,score:'350 m'}))[0],(await api(a,{}))[1].version],[200,kept])
+ // Two different results at the same moment: one of them stays, for good.
+ const race=await Promise.all(['4400 m','4410 m'].map(score=>api(c,{action:'save',game:3,score})));assert(race.some(([s])=>s===200))
+ const stays=(await api(c,{}))[1].players[0].scores[3];assert.match(stays,/^44[01]0 m$/);assert.equal((await api(c,{action:'save',game:3,score:stays==='4400 m'?'4410 m':'4400 m'}))[0],409)
+ await a.waitForFunction(()=>document.querySelector('#rows tr[data-game=Nadidle] td:nth-child(3)').textContent.startsWith('4.4'),null,{timeout:22000})
  const lead=(p,i)=>p.locator('article .leader').nth(i).textContent()
- assert.deepEqual(await Promise.all([0,1,2,3].map(i=>lead(a,i))),['👑 Lider: Bora','👑 Lider: 🔒','👑 Lider: Bora','👑 Lider: Bora'])
+ assert.deepEqual(await Promise.all([0,1,2,3].map(i=>lead(a,i))),['👑 Lider: Ada','👑 Lider: 🔒','👑 Lider: Bora','👑 Lider: Bora'])
  assert.deepEqual(await a.evaluate(()=>{const p=(name,...scores)=>({name,scores});return [
   leaders(0,[p('A','4/6'),p('B','2/6'),p('C','X/6'),p('D','2/6'),p('E','')]),leaders(0,[p('A','X/6'),p('B','')]),
   leaders(2,[p('A','','','0 m'),p('B','','','')]),leaders(2,[p('A','','','900 m'),p('B','','','2600 m')])]}),[['B','D'],[],['A'],['B']])
- if(process.env.SHOTS){
-  await a.waitForTimeout(3000)
-  await c.locator('article button:last-child').nth(0).click();await c.waitForTimeout(150);await c.screenshot({path:process.env.SHOTS+'/2-duzenle.png'});await c.click('#close')
- }
- await score(c,0,'4/6');assert.equal(await cell(c,0,1).count(),0)
  await a.click('#tabTable');await a.click('#share');assert.deepEqual(await a.evaluate(()=>sent),[])
  await a.click('#send')
  assert.deepEqual(await a.evaluate(()=>sent),['Mağdurs • 2026-01-01\nAda\n\nWordle TR  4/6\nWordle EN  —\nKrillion  500 m\nNadidle  350 m\nSize It Up  —\nMinellion  —'])
@@ -203,6 +143,83 @@ const b=await chromium.launch()
  await a.waitForSelector('#progress:has-text("0 / 6")')
  await a.waitForSelector('#whatsapp',{state:'hidden'})
  assert.equal(await a.isDisabled('#prev'),false);await a.click('#prev');await a.waitForSelector('#day:text-is("1 Ocak 2026")');await a.waitForSelector('#prev:disabled')
+ // The next day, so every game is open again.
+ await a.click('#next');await a.waitForSelector('#day:text-is("2 Ocak 2026")');await c.clock.fastForward('07:00');await c.waitForSelector('#day:text-is("2 Ocak 2026")')
+ const next={day:'2026-01-02'}
+ await score(a,0,'4/6');await score(a,2,'500');await score(a,3,'350')
+ // Emoji rows: saved with the pasted score, shown in the table and the message, locked for friends, dropped when edited by hand.
+ const made='Wordle Türkçe 1 3/6\n\n⬛🟨⬛⬛⬛\n🟨🟩⬛🟩⬛\n🟩🟩🟩🟩🟩\n\nhttps://wordleturkce.bundle.app/?force_refresh=3'
+ const wide='⬛🟨⬛⬛⬛\n🟨🟩⬛🟩⬛\n🟩🟩🟩🟩🟩'
+ const putGame=async(p,i,sel,text)=>{await p.locator('article button:last-child').nth(i).click();await pasteInto(p,sel,text);await p.waitForFunction(()=>document.querySelector('#content .grid').textContent);await p.click('form button.dark');await agree(p)}
+ await putGame(c,0,'#paste',made);await putGame(c,2,'#score',real);await putGame(c,3,'#score',nad)
+ // The rows open with one button and hold every player's tiles.
+ for(const p of [a,c]){await p.click('#tabTable');await p.click('#unfold');await p.click('#tabPlay')}
+ const names=['Wordle TR','Wordle EN','Krillion','Nadidle','Size It Up','Minellion']
+ const cell=(p,row,col)=>p.locator('#rows tr[data-game="'+names[col-1]+'"] + tr.open .details>div').filter({has:p.locator('strong:text-is("'+(row?'Bora':'Sen')+'")')}).locator('.grid')
+ assert.equal(await cell(c,0,1).textContent(),wide)
+ assert.equal(await cell(c,0,3).textContent(),'🐟🦑🏮⬛🦑🤡🫧');assert.equal(await cell(c,0,4).textContent(),'🟦🟪🟪🟦🟪🟪🟥')
+ await a.waitForFunction(()=>document.querySelectorAll('#rows .grid').length===3)
+ assert.equal(await cell(a,1,1).textContent(),wide)
+ const text=await message(c)
+ assert.equal(text,'Mağdurs • 2026-01-02\nBora\n\nWordle TR  3/6\n'+wide+'\n\nWordle EN  —\nKrillion  2600 m\n🐟🦑🏮⬛🦑🤡🫧\n\nNadidle  4400 m\n🟦🟪🟪🟦🟪🟪🟥\n\nSize It Up  —\nMinellion  —')
+ assert.deepEqual(await a.evaluate(t=>decodeGroup(t).scores,text),['3/6','','2600 m','4400 m','',''])
+ // Messages written before the two new games still import.
+ assert.deepEqual(await a.evaluate(t=>decodeGroup(t).scores,text.split('\nSize It Up')[0]),['3/6','','2600 m','4400 m','',''])
+ // Size It Up and Minellion: pasted, typed, out of range, other puzzles of the same sites.
+ await putGame(c,4,'#paste',size);await putGame(c,5,'#score',mine)
+ const rounds='🟥🟥🟥🟥🟥 97\n🟥🟥🟥🟥⬜ 82\n🟥🟥🟥🟥🟥 100\n🟥🟥🟥⬜⬜ 60\n🟥🟥🟥🟥⬜ 73'
+ assert.equal(await cell(c,0,5).textContent(),rounds);assert.equal(await cell(c,0,6).textContent(),'🟫⬜🟨🟦🟪🟧⬛')
+ await a.click('#tabTable');await a.click('#refresh');await a.click('#tabPlay');await a.waitForFunction(()=>document.querySelectorAll('#rows .locked').length===2)
+ assert.deepEqual((await states(a,1)).slice(4),['🔒oynadı','🔒oynadı'])
+ const both=await message(c);assert(both.endsWith('Size It Up  412 puan\n'+rounds+'\n\nMinellion  87 blok\n🟫⬜🟨🟦🟪🟧⬛'))
+ assert.deepEqual(await a.evaluate(t=>decodeGroup(t).scores,both),['3/6','','2600 m','4400 m','412 puan','87 blok'])
+ for(const [game,score,grid] of [[4,'501 puan'],[4,'412 m'],[5,'211 blok'],[6,'1 m'],[4,'412 puan',rounds.replace('97','101')],[4,'412 puan',rounds+'\n'],[4,'412 puan',rounds.split('\n').slice(1).join('\n')],[4,'412 puan',rounds.replace('97','ev')],[5,'87 blok','🟫⬜🟨']])
+  assert.equal((await api(c,{...next,action:'save',game,score,grid}))[0],400,score+' '+grid)
+ await api(c,{...next,action:'save',game:1,score:'2/6',grid:'⬛🟨⬛⬛⬛\n🟩🟩🟩🟩🟩'})
+ const locked=(await api(a,next))[1].players.find(x=>!x.me);assert.equal(locked.scores[1],'');assert.equal(locked.grids[1],'');assert.equal(locked.played[1],true)
+ for(const grid of ['cevap','⬛🟨⬛⬛⬛','⬛🟨⬛⬛⬛\nKALEM',5])assert.equal((await api(c,{...next,action:'save',game:1,score:'2/6',grid}))[0],400)
+ assert(await a.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ // Ada 4/6, 500 m and 350 m against Bora 3/6, 2600 m and 4400 m. Wordle EN is not played by Ada.
+ // Typing and pasting, on a phone of its own with many empty days: a saved day is left for the one before.
+ const e=await device(false,'2026-01-20');await e.goto(base);await enroll(e,'Ece');await e.context().grantPermissions(['clipboard-read','clipboard-write'])
+ const fresh=async()=>{const was=await e.textContent('#day');await e.click('#prev');await e.waitForFunction(w=>document.getElementById('day').textContent!==w&&me&&!me.scores.some(Boolean),was)}
+ // Krillion's real share text, in either box and in the quick paste, plus plain points.
+ await e.locator('article button:last-child').nth(2).click()
+ for(const box of ['#paste','#score']){
+  await e.fill('#paste','');await e.fill('#score','');await pasteInto(e,box,real);assert.equal(await e.inputValue('#score'),'2600 m')
+ }
+ await e.fill('#score','');await e.click('#fromClipboard');await e.waitForFunction(()=>document.getElementById('score').value==='2600 m')
+ await e.fill('#score',real.replaceAll('\n',' '));await e.click('form button.dark');await agree(e);await e.waitForTimeout(0)
+ await e.waitForSelector('article:nth-child(3) b:text-is("2600 m")')
+ for(const [text,out] of [['412','4120 m'],['0','0 m'],['600 m','600 m']])await (async()=>{
+  await fresh()
+  await e.locator('article button:last-child').nth(2).click();await e.fill('#score',text);await e.click('form button.dark');await agree(e);await e.waitForSelector('article:nth-child(3) b:text-is("'+out+'")')
+ })()
+ await fresh();await e.locator('article button:last-child').nth(2).click();await e.fill('#score','701');await e.click('form button.dark');await e.waitForSelector('#error:has-text("en fazla 700")');await e.click('#close')
+ await e.evaluate(t=>review(t),real+'\n\nhttps://krillion.io');assert.equal(await e.inputValue('#suggestion'),'2600 m');await e.click('#close')
+ for(const [text,game,value] of [[tr,'0','4/6'],[tr.normalize('NFD').replaceAll('\n','\r\n'),'0','4/6'],[en,'1','X/6'],[real,'2','2600 m'],[nad,'3','4400 m'],[size,'4','412 puan'],[mine,'5','87 blok']]){
+  await e.evaluate(t=>review(t),text)
+  assert.deepEqual([await e.inputValue('#which'),await e.inputValue('#suggestion')],[game,value]);await e.click('#close')
+ }
+ // Wrong box: the right game opens. Unreadable text is quoted back.
+ await e.locator('article button:last-child').nth(0).click();await pasteInto(e,'#paste',real)
+ assert.deepEqual([await e.inputValue('#which'),await e.inputValue('#suggestion')],['2','2600 m']);await e.click('#close')
+ await e.locator('article button:last-child').nth(0).click();await e.fill('#paste',tr);assert.equal(await e.inputValue('#score'),'4/6')
+ await e.fill('#paste','merhaba nasılsın');await e.waitForSelector('#error:has-text("“merhaba nasılsın”")');await e.click('#close')
+ await e.locator('article button:last-child').nth(3).click();await pasteInto(e,'#score',nad);assert.equal(await e.inputValue('#score'),'4400')
+ await e.fill('#score','345');await e.click('form button.dark');await e.waitForSelector('#error:has-text("3450 yaz")');await e.click('#close')
+ for(const text of [size.replace('Up #58','Up: Pop Culture #9'),size.replace('Up #58','Up\nUnlimited'),mine.replace('Minellion','Minellion Unlimited')]){
+  await e.evaluate(t=>review(t),text);await e.waitForSelector('#error:has-text("günün oyunu değil")');await e.click('#close')
+ }
+ for(const [i,bad,hint,good,out] of [[4,'501','en fazla 500','500','500 puan'],[5,'211','en fazla 210','0','0 blok']]){
+  await e.locator('article button:last-child').nth(i).click();await e.fill('#score',bad);await e.click('form button.dark')
+  await e.waitForSelector('#error:has-text("'+hint+'")');await e.fill('#score',good);await e.click('form button.dark');await agree(e)
+  await e.waitForSelector('article:nth-child('+(i+1)+') b:text-is("'+out+'")')
+ }
+ // Rows of a pasted text go when the number is changed by hand, and stay after a look back.
+ await fresh();await e.locator('article button:last-child').nth(0).click();await pasteInto(e,'#paste',made);await e.click('form button.dark');assert.equal(await e.textContent('#content .grid'),wide)
+ await e.click('#back');assert.equal(await e.textContent('#content .grid'),wide);await e.selectOption('#score','4/6');await e.click('form button.dark');assert.equal(await e.textContent('#content .grid'),'');await agree(e)
+ assert.deepEqual(await e.evaluate(()=>[me.scores[0],me.grids[0]]),['4/6',''])
  assert.deepEqual(errors,[])
  console.log('OK scores, spoiler, edit, preview and simulated share, Istanbul rollover')
  if(process.env.AVD_TEST){

@@ -23,12 +23,17 @@ assert.deepEqual(await mine(g1),['2/6',rows,'500 m']);assert.deepEqual(await min
 assert.deepEqual(await mine(g2,w),['','',''])
 assert.notEqual((await post({action:'read',room:g2,token:w})).version,old)
 assert.equal((await post({action:'read',room:g2,token:w})).players.find(p=>!p.me).scores[0],'')
-await post({action:'save',room:g2,token:u,game:0,score:'3/6'});assert.deepEqual(await mine(g1),['3/6','','500 m'])
-await post({action:'save',room:g2,token:u,game:0,score:''});assert.deepEqual(await mine(g1),['','','500 m'])
-await post({action:'create',room:g3,token:u,title:'Üç'});assert.deepEqual(await mine(g3),['','','500 m'])
+// Final everywhere: another group is no way around it.
+for(const score of ['3/6',''])await post({action:'save',room:g2,token:u,game:0,score},409)
+assert.deepEqual(await mine(g1),['2/6',rows,'500 m'])
+await post({action:'create',room:g3,token:u,title:'Üç'});assert.deepEqual(await mine(g3),['2/6',rows,'500 m'])
 // After removal from a group nothing more is written there.
 await post({action:'remove',room:g2,token:w,target:'Gezgin'})
 await post({action:'save',room:g2,token:u,game:1,score:'4/6'},403)
 await post({action:'save',room:g1,token:u,game:1,score:'5/6'})
 assert.equal((await post({action:'read',room:g3,token:u})).players[0].scores[1],'5/6')
+// Leaving and coming back is no way around it either: the old result returns.
+const v=id();await post({action:'register',token:v,name:'Kaçak',password:p1});const enter=async()=>post({action:'join',room:g2,token:v,invite:(await post({action:'invite',room:g2,token:w})).invite})
+await enter();await post({action:'save',room:g2,token:v,game:0,score:'6/6'});await post({action:'logout',room:g2,token:v});await enter()
+assert.equal((await mine(g2,v))[0],'6/6');await post({action:'save',room:g2,token:v,game:0,score:'1/6'},409)
 console.log('OK one entry reaches every group of the account only, edits, deletes, joining, removal')
