@@ -3,7 +3,8 @@ const hex = a => [...new Uint8Array(a)].map(n=>n.toString(16).padStart(2,'0')).j
 const random = n => hex(crypto.getRandomValues(new Uint8Array(n)))
 const enc = new TextEncoder()
 const validId = s => typeof s==='string' && /^[0-9a-f]{32}$/.test(s)
-const reply = (body,status=200) => Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})
+const reply = (body,status=200) => Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+  'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",'Strict-Transport-Security':'max-age=31536000'}})
 const denied=()=>reply('Üyelik veya geçerli davet gerekli.',403)
 const invalid=()=>reply('Girilen değerleri kontrol et.',400)
 function requireInput(ok){if(!ok)throw new RangeError()}
@@ -13,13 +14,19 @@ function nameOf(s){
   requireInput(/^[\p{L}\p{N}][\p{L}\p{N} ._'-]{0,23}$/u.test(value))
   return value
 }
+// Players carry names in Latin letters, so that no Cyrillic "А" can pass for an "A".
+function personOf(s){
+  const name=nameOf(s)
+  requireInput(/^[\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]+$/u.test(name))
+  return name
+}
 // Wordle TR, Wordle EN, Krillion, Nadidle, Size It Up, Minellion
 const units=['','','m','m','puan','blok'], most=[6,6,7000,7000,500,210]
 // A suggested game: a web address and a short name, the site's name when none is given.
 function linkOf(raw){
   requireInput(typeof raw==='string'&&raw.length<=300&&URL.canParse(raw))
   const url=new URL(raw)
-  requireInput(/^https?:$/.test(url.protocol)&&!url.username&&!url.password&&url.hostname.includes('.')&&!/^[\d.]+$/.test(url.hostname)&&url.href.length<=300)
+  requireInput(/^https?:$/.test(url.protocol)&&!url.username&&!url.password&&url.hostname.includes('.')&&!/^[\d.]+$/.test(url.hostname)&&!url.port&&!/\.(?:local|localhost|internal|intranet|lan|home|corp|arpa|test|invalid)\.?$/.test(url.hostname)&&url.href.length<=300)
   return url
 }
 function titleOf(raw,url){
@@ -89,6 +96,24 @@ const signer=async env=>{
 }
 // Phone keyboards disagree on I and İ, so a login ignores the difference. app.js derives with the same rule.
 const loginName=name=>name.toLocaleLowerCase('tr-TR').replace(/ı/g,'i')
+// What is left of a name without accents, dots and spaces, to notice one that only looks like the admin's.
+const bare=name=>loginName(name).normalize('NFKD').replace(/[^\p{L}\p{N}]/gu,'')
+// One home or phone owns a whole IPv6 /64, so its addresses count as one.
+function placeOf(ip){
+  if(!ip?.includes(':'))return ip
+  const [head,tail]=ip.split('::'), left=head.split(':'), right=tail===undefined?[]:tail.split(':')
+  return [...left,...Array(Math.max(0,8-left.length-right.length)).fill('0'),...right].slice(0,4).map(x=>parseInt(x||'0',16).toString(16)).join(':')
+}
+// Takes one try out of a daily allowance in a single statement, so requests sent at the same moment cannot slip past it.
+const allowance=q=>({
+  take:async(mark,limit)=>!!await q(`INSERT INTO attempts(day,fingerprint,total) VALUES(?,?,1)
+    ON CONFLICT(day,fingerprint) DO UPDATE SET total=total+1 WHERE total<? RETURNING total`,istanbulDay(),mark,limit).first(),
+  back:mark=>q('UPDATE attempts SET total=total-1 WHERE day=? AND fingerprint=? AND total>0',istanbulDay(),mark)
+})
+const tooMany=()=>reply('Bugün çok fazla deneme yapıldı. Yarın tekrar dene.',429)
+const isAdmin=(q,slug)=>q('SELECT 1 FROM admins WHERE slug=?',slug).first()
+// The admin's record of what was done with the admin account. Half a year is kept.
+const record=(q,action,note='')=>[q('DELETE FROM audit WHERE at<unixepoch()-15552000'),q('INSERT INTO audit(at,action,note) VALUES(unixepoch(),?,?)',action,[...note].slice(0,200).join(''))]
 // The calendar starts here. Tests override it.
 const firstDay=env=>env.FIRST_DAY||'2026-12-25'
 const istanbulDay=()=>new Date(Date.now()+10800000).toISOString().slice(0,10)
@@ -108,37 +133,54 @@ async function accountRequest(data,env,ip){
     requireInput(typeof data.password==='string'&&/^[0-9a-f]{64}$/.test(data.password))
     requireInput(Array.isArray(links)&&links.length<=30&&links.every(l=>validId(l?.room)&&validId(l?.token)))
     if(!ip)return reply('Bağlantı adresi doğrulanamadı.',503)
-    const name=nameOf(data.name), slug=loginName(name), today=istanbulDay()
-    const secret=await sign('password:'+slug+':'+data.password)
-    const limit=action==='register'?20:30
-    const mark=await sign(action+'-limit:'+today+':'+ip+(action==='login'?':'+slug:''))
-    const tried=await q('SELECT total FROM attempts WHERE day=? AND fingerprint=?',today,mark).first('total')
-    if(tried>=limit)return reply('Bugün çok fazla deneme yapıldı. Yarın tekrar dene.',429)
-    const count=q(`INSERT INTO attempts(day,fingerprint,total) VALUES(?,?,1)
-      ON CONFLICT(day,fingerprint) DO UPDATE SET total=total+1`,today,mark)
+    const register=action==='register', name=register?personOf(data.name):nameOf(data.name), slug=loginName(name), today=istanbulDay(), place=placeOf(ip)
+    if(register&&(await q('SELECT slug FROM admins').all()).results.some(x=>x.slug!==slug&&bare(x.slug)===bare(name)))return reply('Bu ad kullanılamaz.',409)
+    const secret=await sign('password:'+slug+':'+data.password), {take,back}=allowance(q)
+    // Three allowances: this place, this name from this place, and this name from everywhere.
+    // A place where the account has signed in before is spared the last one, so nobody can lock a player out from afar.
+    const known=await sign('known:'+place+':'+slug)
+    const limits=[[await sign('ip-limit:'+today+':'+place),100]]
+    if(register)limits.push([await sign('register-limit:'+today+':'+place),20])
+    else{
+      limits.push([await sign('login-limit:'+today+':'+place+':'+slug),30])
+      if(!await q('SELECT 1 FROM attempts WHERE day>? AND fingerprint=?',today,known).first())limits.push([await sign('name-limit:'+today+':'+slug),100])
+    }
+    for(const [mark,limit] of limits)if(!await take(mark,limit))return tooMany()
     let account
-    if(action==='register'){
+    if(register){
       account=random(16)
       const made=await q('INSERT INTO accounts(id,name,slug,secret) VALUES(?,?,?,?) ON CONFLICT(slug) DO NOTHING RETURNING id',account,name,slug,secret).first()
-      if(!made)return reply('Bu kullanıcı adı alınmış. Seninse giriş yap.',409)
-      await env.DB.batch([q('DELETE FROM attempts WHERE day<?',today),count])
+      if(!made){
+        await back(limits[1][0]).run()
+        return reply('Bu kullanıcı adı alınmış. Seninse giriş yap.',409)
+      }
+      await back(limits[0][0]).run()
     }else{
       account=await q('SELECT id FROM accounts WHERE slug=? AND secret=?',slug,secret).first('id')
       if(!account){
-        await count.run()
+        if(await isAdmin(q,slug))await env.DB.batch(record(q,'wrong'))
         return reply('Kullanıcı adı veya şifre yanlış.',401)
       }
+      await env.DB.batch(limits.map(([mark])=>back(mark)))
+      if(await isAdmin(q,slug))await env.DB.batch(record(q,'login'))
     }
-    const batch=[q('INSERT INTO logins(hash,account) VALUES(?,?) ON CONFLICT(hash) DO UPDATE SET account=excluded.account',login,account)]
-    // Groups joined in this browser before signing in move into the account.
-    for(const l of links)batch.push(q(`UPDATE members SET account=? WHERE room=? AND session=? AND revoked=0 AND account IS NULL
+    const later=new Date(Date.now()+30*86400000).toISOString().slice(0,10)
+    const batch=[
+      q('DELETE FROM attempts WHERE day<?',today),q('DELETE FROM logins WHERE seen<unixepoch()-7776000'),
+      q('INSERT INTO attempts(day,fingerprint,total) VALUES(?,?,1) ON CONFLICT(day,fingerprint) DO NOTHING',later,known),
+      q(`INSERT INTO logins(hash,account,created,seen) VALUES(?,?,unixepoch(),unixepoch())
+        ON CONFLICT(hash) DO UPDATE SET account=excluded.account,created=excluded.created,seen=excluded.seen`,login,account)
+    ]
+    // Groups joined in this browser before signing in move into the account. The browser's old key ends there.
+    for(const l of links)batch.push(q(`UPDATE members SET account=?,session=? WHERE room=? AND session=? AND revoked=0 AND account IS NULL
       AND NOT EXISTS (SELECT 1 FROM members WHERE room=? AND account=? AND revoked=0)`,
-      account,l.room,await sign('session:'+l.room+':'+l.token),l.room,account))
+      account,random(32),l.room,await sign('session:'+l.room+':'+l.token),l.room,account))
     await env.DB.batch(batch)
   }
   const me=await q(`SELECT a.id,a.name,a.slug,a.secret,EXISTS(SELECT 1 FROM admins WHERE slug=a.slug) AS admin
-    FROM logins l JOIN accounts a ON a.id=l.account WHERE l.hash=?`,login).first()
+    ,l.seen FROM live_logins l JOIN accounts a ON a.id=l.account WHERE l.hash=?`,login).first()
   if(!me)return signIn()
+  if(me.seen<Date.now()/1000-86400)await q('UPDATE logins SET seen=unixepoch() WHERE hash=?',login).run()
   if(action==='password'||action==='reset'){
     const good=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v)
     requireInput(good(data.password)&&(action==='reset'||good(data.current)))
@@ -146,13 +188,20 @@ async function accountRequest(data,env,ip){
     if(action==='reset'){
       if(!me.admin)return reply('Bu işlem için yetkin yok.',403)
       if(slug===me.slug)return reply('Kendi şifren için Şifre değiştir’i kullan.',400)
-    }else if(await sign('password:'+slug+':'+data.current)!==me.secret)return reply('Şu anki şifren yanlış.',403)
+    }else{
+      // Someone at an open phone cannot guess the password here either.
+      const mark=await sign('password-limit:'+istanbulDay()+':'+me.id), {take,back}=allowance(q)
+      if(!await take(mark,20))return tooMany()
+      if(await sign('password:'+slug+':'+data.current)!==me.secret)return reply('Şu anki şifren yanlış.',403)
+      await back(mark).run()
+    }
     const target=await q('SELECT id,name FROM accounts WHERE slug=?',slug).first()
     if(!target)return reply('Bu kullanıcı adı bulunamadı.',404)
     // Every other browser of that account has to sign in again.
     await env.DB.batch([
       q('UPDATE accounts SET secret=? WHERE id=?',await sign('password:'+slug+':'+data.password),target.id),
-      q('DELETE FROM logins WHERE account=? AND hash<>?',target.id,login)
+      q('DELETE FROM logins WHERE account=? AND hash<>?',target.id,login),
+      ...me.admin?record(q,action,target.name):[]
     ])
     return reply({changed:target.name})
   }
@@ -160,20 +209,23 @@ async function accountRequest(data,env,ip){
     if(!me.admin)return reply('Bu işlem için yetkin yok.',403)
     if(action==='deletegroup'){
       requireInput(validId(data.room))
-      if(!await q('DELETE FROM rooms WHERE id=? RETURNING id',data.room).first())return reply('Bu grup bulunamadı.',404)
+      const gone=await q('DELETE FROM rooms WHERE id=? RETURNING title',data.room).first('title')
+      if(!gone)return reply('Bu grup bulunamadı.',404)
+      await env.DB.batch(record(q,action,gone))
     }
     if(action==='deleteaccount'){
       const target=await q('SELECT id FROM accounts WHERE slug=? AND slug NOT IN (SELECT slug FROM admins)',loginName(nameOf(data.name))).first('id')
       if(!target)return reply('Bu kullanıcı bulunamadı.',404)
       // The results stay stored with the closed membership, the login is gone.
-      await env.DB.batch([q('UPDATE members SET revoked=1 WHERE account=? AND revoked=0',target),q('DELETE FROM accounts WHERE id=?',target)])
+      await env.DB.batch([q('UPDATE members SET revoked=1 WHERE account=? AND revoked=0',target),q('DELETE FROM accounts WHERE id=?',target),...record(q,action,nameOf(data.name))])
     }
-    const [rooms,accounts]=await env.DB.batch([
+    const [rooms,accounts,past]=await env.DB.batch([
       q('SELECT r.id AS room,r.title,COUNT(m.id) AS members FROM rooms r LEFT JOIN members m ON m.room=r.id AND m.revoked=0 GROUP BY r.id ORDER BY r.title'),
       q(`SELECT a.name,group_concat(r.title,', ') AS rooms FROM accounts a LEFT JOIN members m ON m.account=a.id AND m.revoked=0 LEFT JOIN rooms r ON r.id=m.room
-        WHERE a.slug NOT IN (SELECT slug FROM admins) GROUP BY a.id ORDER BY a.slug`)
+        WHERE a.slug NOT IN (SELECT slug FROM admins) GROUP BY a.id ORDER BY a.slug`),
+      q('SELECT at,action,note FROM audit ORDER BY id DESC LIMIT 40')
     ])
-    return reply({groups:rooms.results,accounts:accounts.results.map(a=>({name:a.name,rooms:a.rooms||''}))})
+    return reply({groups:rooms.results,accounts:accounts.results.map(a=>({name:a.name,rooms:a.rooms||''})),log:past.results})
   }
   // The admin opens every group.
   const {results}=me.admin?await q('SELECT id AS room,title FROM rooms ORDER BY title').all():await q('SELECT r.id AS room,r.title FROM members m JOIN rooms r ON r.id=m.room WHERE m.account=? AND m.revoked=0 ORDER BY r.title',me.id).all()
@@ -190,10 +242,10 @@ async function processRequest(data,env,ip){
   const q=(sql,...args)=>env.DB.prepare(sql).bind(...args)
   const auth=[room,session,await sign('login:'+token)]
   // The admin stands in for the group's founder in every query, without any lock, but never plays: see the list below.
-  const boss=data.boss===true&&!!await q('SELECT 1 FROM logins l JOIN accounts a ON a.id=l.account JOIN admins d ON d.slug=a.slug WHERE l.hash=?',auth[2]).first(), any=boss?'1':'0'
+  const boss=data.boss===true&&!!await q('SELECT 1 FROM live_logins l JOIN accounts a ON a.id=l.account JOIN admins d ON d.slug=a.slug WHERE l.hash=?',auth[2]).first(), any=boss?'1':'0'
   if(boss&&!['read','stats','invite','cancel','remove','void','set','group','tune','drop','suggest','adopt','unsuggest'].includes(action))return reply('Admin hesabı oyuncu değildir, yalnızca yönetir.',403)
   // session: members from before accounts. The third value finds the signed in account.
-  const actor=boss?"SELECT owner AS id FROM rooms WHERE id=? AND ?<>'' AND ?<>''":'SELECT id FROM members WHERE room=? AND revoked=0 AND (session=? OR account=(SELECT account FROM logins WHERE hash=?))'
+  const actor=boss?"SELECT owner AS id FROM rooms WHERE id=? AND ?<>'' AND ?<>''":'SELECT id FROM members WHERE room=? AND revoked=0 AND (session=? OR account=(SELECT account FROM live_logins WHERE hash=?))'
   const founder='SELECT owner FROM rooms WHERE id=?'
   // The sender's place in this group plus, with an account, in all their other groups.
   const everywhere=`SELECT room,id FROM members WHERE revoked=0 AND ((room=? AND id=(${actor}))
@@ -243,20 +295,20 @@ async function processRequest(data,env,ip){
   }
   let entering=action==='create'||action==='join', account
   if(entering){
-    account=await q('SELECT a.id,a.name FROM logins l JOIN accounts a ON a.id=l.account WHERE l.hash=?',auth[2]).first()
+    account=await q('SELECT a.id,a.name FROM live_logins l JOIN accounts a ON a.id=l.account WHERE l.hash=?',auth[2]).first()
     if(!account)return signIn()
     if(await q('SELECT 1 FROM admins d JOIN accounts a ON a.slug=d.slug WHERE a.id=?',account.id).first())return reply('Admin hesabı oyuncu değildir. Bütün grupları üye olmadan açar.',409)
     // Opening an invitation to a group you are already in must not use it up.
     if(action==='join'&&await q(actor,...auth).first())entering=false
   }
   if(entering||action==='rename'){
-    const name=entering?account.name:nameOf(data.name), slug=name.toLocaleLowerCase('tr-TR'), id=random(16)
+    const name=entering?account.name:personOf(data.name), slug=name.toLocaleLowerCase('tr-TR'), id=random(16)
     // The shown name gives no rights, but nobody should pass for the admin either.
-    if(await q('SELECT 1 FROM admins WHERE slug=?',loginName(name)).first())return reply('Bu ad kullanılamaz.',409)
+    if((await q('SELECT slug FROM admins').all()).results.some(x=>bare(x.slug)===bare(name)))return reply('Bu ad kullanılamaz.',409)
     if(action==='create'){
       if(!ip)return reply('Bağlantı adresi doğrulanamadı.',503)
       const today=istanbulDay()
-      const fingerprint=await sign('group-limit:'+today+':'+ip)
+      const fingerprint=await sign('group-limit:'+today+':'+placeOf(ip))
       const quota=q(`INSERT INTO group_limits(day,fingerprint,total) VALUES(?,?,1)
         ON CONFLICT(day,fingerprint) DO UPDATE SET total=total+1`,today,fingerprint)
       await env.DB.batch([
@@ -375,18 +427,23 @@ async function processRequest(data,env,ip){
       ||(await q('SELECT title FROM room_games WHERE room=?',room).all()).results.some(g=>g.title.toLocaleLowerCase('tr-TR')===title.toLocaleLowerCase('tr-TR'))
     if(url&&(home.some(h=>h.test(site))||await q('SELECT 1 FROM room_games r JOIN games g ON g.id=r.game WHERE r.room=? AND g.site=?',room,site).first())
       ||raw.title&&await known(given))return reply('Bu oyun zaten ekli.',409)
-    let title=given, note=null, page=null
+    let title=given, note=null, page=null, address=url?.href
     if(url&&!from&&data.result===undefined)return reply('Oyunun örnek bir sonucu da gerekli. Sayfayı kapatıp yeniden aç.',409)
     if(url&&!from)resultOf(data.result)
     const lower=from?from.lower:data.lower??null, rule=from?from.rule:url?ruleOf(data.rule):null
     requireInput(lower===null||lower===0||lower===1)
     if(url){
       if(!from&&await q('SELECT 1 FROM suggestions WHERE room=? AND url=?',room,url.href).first())return reply('Bu oyun zaten önerilmiş.',409)
-      const today=istanbulDay(), mark=await sign('look:'+today+':'+room+':'+me)
-      const looked=await q(`INSERT INTO attempts(day,fingerprint,total) VALUES(?,?,1)
-        ON CONFLICT(day,fingerprint) DO UPDATE SET total=total+1 RETURNING total`,today,mark).first('total')
-      if(looked>60)return reply('Bugün çok fazla link denedin. Yarın tekrar dene.',429)
-      page=await inspect(url,env.TEST_PAGES)
+      const today=istanbulDay(), who=await q('SELECT account FROM members WHERE room=? AND id=?',room,me).first('account')
+      const mark=await sign('look:'+today+':'+(who||room+':'+me))
+      if(!await allowance(q).take(mark,60))return reply('Bugün çok fazla link denedin. Yarın tekrar dene.',429)
+      // An address without encryption is only kept when the site has no other.
+      if(url.protocol==='http:'){
+        const safe=new URL(url.href.replace(/^http:/,'https:'))
+        page=await inspect(safe,env.TEST_PAGES)
+        if(page)address=safe.href
+      }
+      page||=await inspect(url,env.TEST_PAGES)
       if(!from){
         if(!page)note='Site açılamadı, oyun otomatik eklenmedi.'
         else if(!page.game)note='Linkte oyun bulunamadı, otomatik eklenmedi.'
@@ -402,10 +459,10 @@ async function processRequest(data,env,ip){
     if(url&&!note){
       const [,made]=await env.DB.batch([
         q(`INSERT INTO games(id,site,url,lang,topic) SELECT COALESCE(MAX(id),99)+1,?,?,?,? FROM games WHERE true
-          ON CONFLICT(site) DO UPDATE SET topic=excluded.topic WHERE games.topic=''`,site,url.href,page?.lang||'',page?.topic||topicOf(title)),
-        q(`INSERT INTO room_games(room,game,member,title,lower,rule,boss) SELECT ?,id,?,?,?,?,? FROM games
+          ON CONFLICT(site) DO UPDATE SET topic=excluded.topic WHERE games.topic=''`,site,address,page?.lang||'',page?.topic||topicOf(title)),
+        q(`INSERT INTO room_games(room,game,member,title,lower,rule,boss,url) SELECT ?,id,?,?,?,?,?,? FROM games
           WHERE site=? AND (SELECT COUNT(*) FROM room_games WHERE room=?)<30 ON CONFLICT(room,game) DO NOTHING RETURNING game`,
-          room,from?.member||me,title,lower??(smallest.test(site)?1:null),rule,from?from.boss:+boss,site,room),
+          room,from?.member||me,title,lower??(smallest.test(site)?1:null),rule,from?from.boss:+boss,address,site,room),
         // The wish it fulfils leaves the list.
         q(`DELETE FROM suggestions WHERE room=? AND (id=? OR url=? OR url IS NULL AND lower(title)=lower(?))
           AND EXISTS (SELECT 1 FROM room_games r JOIN games g ON g.id=r.game WHERE r.room=? AND g.site=?)`,room,from?.id||'',url.href,title,room,site)
@@ -435,6 +492,11 @@ async function processRequest(data,env,ip){
       data.id,room,...auth).first()
     if(!gone)return reply('Bu öneri silinemedi. Sayfayı yenile.',409)
   }else if(action!=='read')return invalid()
+  if(boss&&action!=='read'){
+    const {game}=data, shown=added(game)?await q('SELECT site FROM games WHERE id=?',game).first('site'):names[game]
+    const parts=[await q('SELECT title FROM rooms WHERE id=?',room).first('title'),data.target,shown,action==='set'&&data.score,'game' in data&&action!=='drop'&&action!=='tune'&&day]
+    await env.DB.batch(record(q,action,parts.filter(x=>typeof x==='string'&&x).join(' • ')))
+  }
 
   const ver=v=>day+'.'+v
   if(action==='read'&&typeof data.wait==='string'){
@@ -457,7 +519,7 @@ async function processRequest(data,env,ip){
     ORDER BY me DESC,m.slug,s.game`,day,room,...auth),
     q(`SELECT s.id,s.title,s.url,s.note,s.boss,m.name,s.member=(${actor}) AS mine FROM suggestions s
       JOIN members m ON m.room=s.room AND m.id=s.member WHERE s.room=? ORDER BY s.created DESC,s.rowid DESC`,...auth,room),
-    q(`SELECT r.game,r.title,r.lower,r.rule,g.url,g.lang,g.topic,r.boss,m.name,r.member=(${actor}) AS mine FROM room_games r JOIN games g ON g.id=r.game
+    q(`SELECT r.game,r.title,r.lower,r.rule,COALESCE(r.url,g.url) AS url,g.lang,g.topic,r.boss,m.name,r.member=(${actor}) AS mine FROM room_games r JOIN games g ON g.id=r.game
       JOIN members m ON m.room=r.room AND m.id=r.member WHERE r.room=? ORDER BY r.created,r.rowid`,...auth,room),
     // The removed value follows the same lock as the results.
     q(`SELECT v.game,v.kind,m.name,o.name AS by,CASE WHEN v.member=a.id OR ${shown} THEN v.value END AS value,v.outof
@@ -499,10 +561,13 @@ export default {
     if(url.pathname!=='/api')return reply('Bulunamadı.',404)
     if(request.method!=='POST')return reply('POST gerekli.',405)
     const origin=request.headers.get('Origin')
-    if(origin!==null&&origin!==url.origin)return denied()
+    if(origin!==null&&origin!==url.origin||request.headers.get('Sec-Fetch-Site')==='cross-site')return denied()
     if(!/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type')||''))return invalid()
     if(!env.DB||!env.INSTANCE_SECRET?.match(/^[a-f0-9]{64}$/))return reply('Sunucu yapılandırması eksik.',503)
     try{
+      // Not in the tests' configuration. Keeps one address from using up the day's database allowance.
+      const place=placeOf(request.headers.get('CF-Connecting-IP'))
+      if(env.LIMITER&&place&&!(await env.LIMITER.limit({key:place})).success)return reply('Çok fazla istek geldi. Bir dakika sonra yeniden dene.',429)
       if(Number(request.headers.get('Content-Length'))>8192||!request.body)return invalid()
       const reader=request.body.getReader(), decoder=new TextDecoder()
       let raw='',size=0
@@ -520,6 +585,7 @@ export default {
       if(e instanceof RangeError||e instanceof SyntaxError)return invalid()
       if(/CHECK constraint failed: daily_group_limit/i.test(e.message))return reply('Aynı IP adresinden günde en fazla 3 grup kurulabilir. İstanbul saatiyle gece yarısından sonra tekrar dene.',429)
       if(/UNIQUE constraint/.test(e.message))return reply('Bu grupta aynı adlı biri var.',409)
+      console.error('api',e.message)
       return reply('İşlem doğrulanamadı. Yeniden dene.',503)
     }
   }

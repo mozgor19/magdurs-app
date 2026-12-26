@@ -11,7 +11,11 @@ await writeFile('public/_headers',`/*
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  Content-Security-Policy: default-src 'self'; frame-src https://wordleturkce.bundle.app https://magnitudle.com; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'
+  Strict-Transport-Security: max-age=31536000
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-src https://wordleturkce.bundle.app https://magnitudle.com; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'
 /sw.js
   Cache-Control: no-cache
 `)

@@ -225,8 +225,14 @@ function forgetAccount(){
   for(const c of known())localStorage.removeItem(c.room)
   for(const k of ['login','accountName','accountAdmin','clubs-v1','room'])localStorage.removeItem(k)
 }
+// The server never sees the password, so the page is where a guessable one is refused.
+const weakNote='Bu şifre kolay tahmin edilir. En az 8 karakterlik, adını içermeyen başka bir şifre seç.'
+function weak(password,name){
+  const p=password.toLocaleLowerCase('tr-TR').replace(/ı/g,'i'), n=name.toLocaleLowerCase('tr-TR').replace(/ı/g,'i')
+  return p.length<8||new Set(p).size<4||n.length>2&&p.includes(n)||/^(?:0?123456789?0?|12345678|87654321|11223344|qwerty.*|asdfgh.*|password.*|sifre.*|şifre.*|parola.*|magdurs.*|mağdurs.*|galatasaray|fenerbahce|fenerbahçe|besiktas|beşiktaş|trabzonspor|iloveyou)[\d!.]*$/.test(p)
+}
 function authBox(register=false){
-  openBox(register?'Hesap oluştur':'Giriş yap','<form><label>Kullanıcı adı<input id="user" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="24" required autofocus></label><label>Şifre<input id="pass" type="password" autocomplete="'+(register?'new':'current')+'-password" minlength="6" maxlength="100" required></label>'+(register?'<p>Arkadaşların seni kullanıcı adınla görür. Şifreyi telefonuna kaydet.</p>':'')+'<button class="dark">'+(register?'Hesap oluştur':'Giriş yap')+'</button> <button type="button" id="swap">'+(register?'Hesabım var':'Hesap oluştur')+'</button></form>')
+  openBox(register?'Hesap oluştur':'Giriş yap','<form><label>Kullanıcı adı<input id="user" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="24" required autofocus></label><label>Şifre<input id="pass" type="password" autocomplete="'+(register?'new':'current')+'-password" minlength="'+(register?8:6)+'" maxlength="100" required></label>'+(register?'<p>Arkadaşların seni kullanıcı adınla görür. Şifreyi telefonuna kaydet.</p>':'')+'<button class="dark">'+(register?'Hesap oluştur':'Giriş yap')+'</button> <button type="button" id="swap">'+(register?'Hesabım var':'Hesap oluştur')+'</button></form>')
   const old=$('user')
   $('swap').onclick=()=>{
     const name=old.value
@@ -238,6 +244,7 @@ function authBox(register=false){
     e.preventDefault()
     const name=$('user').value.trim().replace(/\s+/g,' ')
     if(!validName(name)){$('error').textContent='Kullanıcı adı harf veya rakamla başlamalı, en fazla 24 karakter olmalı.';return}
+    if(register&&weak($('pass').value,name)){$('error').textContent=weakNote;return}
     button.disabled=true
     $('error').textContent=''
     try{
@@ -870,7 +877,9 @@ $('modal').onclose=()=>{
 }
 function play(i){
   const [name,url]=games[i]
-  openBox(name,'<a href="'+url+'" target="_blank" rel="noopener noreferrer">Kendi sitesinde aç ↗</a> <button id="add">Sonuç ekle</button><iframe sandbox="allow-scripts allow-same-origin allow-forms" title="'+name+'" allow="clipboard-write; web-share" src="'+url+'"></iframe>')
+  openBox(name,'<a target="_blank" rel="noopener noreferrer">Kendi sitesinde aç ↗</a> <button id="add">Sonuç ekle</button><iframe sandbox="allow-scripts allow-same-origin allow-forms" allow="clipboard-write; web-share"></iframe>')
+  $('content').querySelector('a').href=url
+  Object.assign($('content').querySelector('iframe'),{title:name,src:url})
   $('add').hidden=boss
   $('add').onclick=()=>me?edit(i):profile(()=>edit(i))
 }
@@ -893,9 +902,10 @@ function accountForm(work){
   }
 }
 function passwordBox(){
-  openBox('Şifre değiştir','<form><input id="user" autocomplete="username" hidden><label>Şu anki şifren<input id="oldPass" type="password" autocomplete="current-password" required autofocus></label><label>Yeni şifren<input id="pass" type="password" autocomplete="new-password" minlength="6" maxlength="100" required></label><button class="dark">Kaydet</button></form>')
+  openBox('Şifre değiştir','<form><input id="user" autocomplete="username" hidden><label>Şu anki şifren<input id="oldPass" type="password" autocomplete="current-password" required autofocus></label><label>Yeni şifren<input id="pass" type="password" autocomplete="new-password" minlength="8" maxlength="100" required></label><button class="dark">Kaydet</button></form>')
   const name=$('user').value=localStorage.accountName
   accountForm(async()=>{
+    if(weak($('pass').value,name))throw Error(weakNote)
     await accountCall('password',{current:await passwordKey(name,$('oldPass').value),password:await passwordKey(name,$('pass').value)})
     $('modal').close()
     notice('Şifren değişti. Diğer cihazlarda yeniden giriş yap.')
@@ -909,9 +919,11 @@ async function eraseGroup(g){
     g.room===room?location.replace(location.pathname):adminBox()
   }catch(e){$('error').textContent=e.message}
 }
+const deeds={login:'Giriş yapıldı',wrong:'⚠️ Yanlış şifreyle giriş denendi',password:'Admin şifresi değişti',reset:'Şifre sıfırlandı',deletegroup:'Grup silindi',deleteaccount:'Hesap silindi',
+  void:'Skor silindi',set:'Skor yazıldı',group:'Grubun adı değişti',remove:'Üye çıkarıldı',invite:'Davet oluşturuldu',cancel:'Davet iptal edildi',tune:'Oyun ayarı değişti',drop:'Oyun çıkarıldı',suggest:'Oyun önerildi',adopt:'Öneri eklendi',unsuggest:'Öneri silindi'}
 // Every group and every account, for the admin only.
 async function adminBox(){
-  openBox('Admin','<p>Bütün gruplarda bütün yetkiler sende. Oyuncu olarak görünmezsin.</p><h3>Gruplar</h3><div id="allGroups" class="manage">Yükleniyor…</div><h3>Kullanıcılar</h3><div id="allUsers" class="manage"></div><h3>Hesap</h3>'+signOutHtml)
+  openBox('Admin','<p>Bütün gruplarda bütün yetkiler sende. Oyuncu olarak görünmezsin.</p><h3>Gruplar</h3><div id="allGroups" class="manage">Yükleniyor…</div><h3>Kullanıcılar</h3><div id="allUsers" class="manage"></div><h3>Son işlemler</h3><div id="log" class="manage"></div><h3>Hesap</h3><p>Güvenlik için admin girişi 12 saat sonra kendiliğinden kapanır.</p>'+signOutHtml)
   accountButtons()
   $('resetPass').hidden=true
   const row=(name,about,...buttons)=>{
@@ -925,10 +937,11 @@ async function adminBox(){
     return div
   }
   try{
-    const {groups:rooms,accounts}=await accountCall('overview')
+    const {groups:rooms,accounts,log}=await accountCall('overview')
     localStorage.setItem('clubs-v1',JSON.stringify(rooms.map(({room,title})=>({room,title}))))
     if(!$('allGroups'))return
     $('allGroups').replaceChildren(...rooms.map(g=>row(g.title,g.members+' üye',['Aç',()=>g.room===room?$('modal').close():go('#'+g.room)],['Sil',()=>eraseGroup(g)])))
+    $('log').replaceChildren(...log.map(x=>row(deeds[x.action]||x.action,new Date(x.at*1000).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul',dateStyle:'short',timeStyle:'short'})+(x.note?' • '+x.note:''))))
     $('allUsers').replaceChildren(...accounts.map(a=>row(a.name,a.rooms||'grubu yok',['Şifre',()=>resetBox(a.name)],['Sil',async()=>{
       if(!confirm(a.name+' hesabı silinsin mi? Gruplardan çıkar, skorları tabloda görünmez ve hesap geri gelmez.'))return
       try{await accountCall('deleteaccount',{name:a.name});if(member)sync();adminBox()}catch(e){$('error').textContent=e.message}

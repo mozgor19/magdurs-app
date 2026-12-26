@@ -36,18 +36,30 @@ export function topicOf(title,about=''){
   return best[1]?best[0]:''
 }
 
+// Every pattern below stops at the next "<" or has a bound, so a hostile page cannot keep the server busy.
+function visible(html){
+  const lower=html.toLowerCase(), open=/<(script|style|svg|template)\b/g
+  let out='', at=0, m
+  while(m=open.exec(lower)){
+    out+=html.slice(at,m.index)+' '
+    const end=lower.indexOf('</'+m[1],m.index)
+    if(end<0){at=html.length;break}
+    at=open.lastIndex=end
+  }
+  return (out+html.slice(at)).replace(/<[^<>]*>/g,' ')
+}
 export function look(html,url){
   const attr=(tag,name)=>{
     const m=tag.match(new RegExp('\\s'+name+'\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))','i'))
     return m?text(m[1]??m[2]??m[3]):''
   }
-  const meta={}
-  for(const [tag] of html.matchAll(/<meta\b[^>]*>/gi)){
+  const meta=Object.create(null)
+  for(const [tag] of html.matchAll(/<meta\b[^<>]{0,4000}>/gi)){
     const key=(attr(tag,'property')||attr(tag,'name')).toLowerCase()
-    if(key&&!(key in meta))meta[key]=attr(tag,'content')
+    if(key&&!(key in meta))meta[key]=attr(tag,'content').slice(0,1000)
   }
-  const title=text(html.match(/<title\b[^>]*>([^<]*)/i)?.[1]||'')
-  const lang=attr(html.match(/<html\b[^>]*>/i)?.[0]||'','lang').slice(0,2).toLowerCase()
+  const title=text(html.match(/<title\b[^<>]{0,500}>([^<]{0,500})/i)?.[1]||'')
+  const lang=attr(html.match(/<html\b[^<>]{0,2000}>/i)?.[0]||'','lang').slice(0,2).toLowerCase()
   const host=url.hostname.replace(/^www\./,'')
   const labels=[...url.pathname.split('/').reverse(),...host.split('.').slice(0,-1)].map(s=>{try{return plain(decodeURIComponent(s))}catch{return ''}}).filter(s=>s.length>2)
   const parts=[meta['og:title'],title,meta['og:site_name'],meta['application-name']].filter(Boolean)
@@ -71,10 +83,10 @@ export function look(html,url){
   const name=found===found.toLowerCase()&&!found.includes('.')?found[0].toLocaleUpperCase(lang==='tr'?'tr-TR':'en-US')+found.slice(1):found
   const words=[title,meta['og:title'],meta.description,meta['og:description'],meta['og:site_name'],meta.keywords,(url.hostname+url.pathname).replace(/[.\/_-]/g,' ')].filter(Boolean).join(' \n ')
   const hits=(re,s)=>new Set((s.match(re)||[]).map(w=>w.toLowerCase())).size
-  let game=/"@type"\s*:\s*\[?\s*"(?:VideoGame|Game)"|"applicationCategory"\s*:\s*"[^"]*Game/i.test(html)||hits(strong,words)>0||hits(weak,words)>1
+  let game=/"@type"\s{0,9}:\s{0,9}\[?\s{0,9}"(?:VideoGame|Game)"|"applicationCategory"\s{0,9}:\s{0,9}"[^"]{0,99}Game/i.test(html)||hits(strong,words)>0||hits(weak,words)>1
   // Without a description the visible text decides. Otherwise a newspaper with a puzzle corner would count.
   if(!game&&!meta.description&&!meta['og:description']){
-    const body=text(html.replace(/<(script|style|svg|template)\b[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]*>/g,' ')).slice(0,3000)
+    const body=text(visible(html).slice(0,60000)).slice(0,3000)
     game=hits(strong,body)>0&&hits(weak,body)>1
   }
   if(elsewhere.test(host)||/^(?:article|video|profile|music|book|product)/i.test(meta['og:type']||''))game=false

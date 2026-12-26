@@ -15,8 +15,10 @@ one(){
   node test/$name.seed.mjs "$work/vars" > "$dir/seed.sql" && ./node_modules/.bin/wrangler d1 execute DB --local --persist-to "$dir/data" --file "$dir/seed.sql" >> "$dir/log" 2>&1 || { cat "$dir/log"; return 1; }
  fi
  # Suites with a fixed calendar may write to its days. The others meet the real rule: only today.
- local open=; case $name in smoke|poll|scenario|login|shared|stats) open='--var OPEN_DAYS:1';; esac
- setsid ./node_modules/.bin/wrangler dev $open --local --ip 127.0.0.1 --port $port --inspector-port $((port+100)) --persist-to "$dir/data" --env-file "$work/vars" --show-interactive-dev-session=false >> "$dir/log" 2>&1 &
+ # The security suite serves its own pages, so it does not meet those of the games suite.
+ local open= vars=$work/vars; [ $name = security ] && { vars=$dir/vars; sed 's/:8899/:8898/' "$work/vars" > "$vars"; }
+ case $name in smoke|poll|scenario|login|shared|stats) open='--var OPEN_DAYS:1';; esac
+ setsid ./node_modules/.bin/wrangler dev $open --local --ip 127.0.0.1 --port $port --inspector-port $((port+100)) --persist-to "$dir/data" --env-file "$vars" --show-interactive-dev-session=false >> "$dir/log" 2>&1 &
  dev=$!
  for _ in $(seq 60); do curl -sf -o /dev/null "http://127.0.0.1:$port/" && break; sleep .5; done
  BASE=http://127.0.0.1:$port timeout 90 node test/$name.mjs > "$dir/out" 2>&1; rc=$?
@@ -26,6 +28,6 @@ one(){
  return $rc
 }
 port=8801; bad=0
-for t in ${@:-smoke poll scenario login shared stats ideas games void paste past admin}; do one $t $port & pids+=($!); port=$((port+1)); done
+for t in ${@:-smoke poll scenario login shared stats ideas games void paste past admin security}; do one $t $port & pids+=($!); port=$((port+1)); done
 for p in "${pids[@]}"; do wait $p || bad=1; done
 rm -rf "$work"; exit $bad

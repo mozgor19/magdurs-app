@@ -48,3 +48,5 @@ Hatalar JSON metnidir. 400 girdi, 401 giriş gerekli veya hatalı, 403 erişim, 
 `admins` tablosunda adı olan hesap bütün grupları üye olmadan açar. Hiçbir grupta oyuncu değildir, skor girmez ve kilitsiz görür. Grup isteklerinde `boss: true` gönderir, sunucu hakkı her istekte hesaptan doğrular. Bu alanı başka bir hesabın göndermesi hiçbir şey değiştirmez. Hesap isteklerinden `overview` (bütün gruplar ve kullanıcılar), `reset` (şifre sıfırlama), `deletegroup` (room) ve `deleteaccount` (name) yalnız ona açıktır. Grubun kurucusu yalnız kendi grubuna davet eder. Admin'in adını kimse gruplarda kullanamaz.
 
 Hesap önce normal kayıtla açılır, sonra adı elle eklenir: `INSERT INTO admins(slug) VALUES('admin')`.
+
+Admin girişi 12 saat sonra, diğer girişler 90 gün ziyaret edilmeyince biter ve 401 döner. `overview` yanıtındaki `log` alanı son 40 admin işlemini verir. Korumaların tamamı [SECURITY.md](../SECURITY.md) içindedir.
