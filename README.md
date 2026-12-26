@@ -1,6 +1,6 @@
 # Mağdurs · mobil web
 
-Arkadaş grubunun günlük oyun tablosu: Wordle TR, Wordle EN, Krillion ve Nadidle. Oyununu oynar, paylaşım metnini yapıştırırsın. Skorun ve emoji satırların grupta görünür. Arkadaşının sonucu, sen aynı oyunu girene kadar kilitlidir.
+Arkadaş grubunun günlük oyun tablosu: Wordle TR, Wordle EN, Krillion, Nadidle, Size It Up ve Minellion. Oyununu oynar, paylaşım metnini yapıştırırsın. Skorun ve emoji satırların grupta görünür. Arkadaşının sonucu, sen aynı oyunu girene kadar kilitlidir, yalnız oynayıp oynamadığı görünür.
 
 Yayındaki sürüm [cloudflare](cloudflare/README.md) klasöründeki Worker ile çalışır: kullanıcı adı ve şifreyle giriş, davetle katılınan gruplar, WhatsApp paylaşımı. Arayüz kökteki index.html, app.js ve style.css dosyalarıdır.
 

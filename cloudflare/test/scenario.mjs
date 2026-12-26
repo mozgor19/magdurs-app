@@ -70,14 +70,20 @@ const b=await chromium.launch()
  await score(c,2,'Krillion #52 600m',true)
  assert(!(await a.innerText('#rows')).includes('600 m'))
  const hidden=(await api(a,{}))[1].players.find(x=>!x.me)
- assert.deepEqual(hidden.scores,['','','',''])
+ assert.deepEqual(hidden.scores,['','','','','',''])
+ // Only the fact that Bora played is known, in the answer and in the table.
+ assert.deepEqual(hidden.played,[true,false,true,false,false,false])
+ const states=(p,row)=>p.locator('#rows tr').nth(row).locator('td[data-game]').allTextContents()
+ await a.click('#refresh');await a.waitForFunction(()=>[...document.querySelectorAll('#rows .locked')].length===2)
+ assert.deepEqual(await states(a,1),['🔒 Oynadı','Oynamadı','🔒 Oynadı','Oynamadı','Oynamadı','Oynamadı'])
+ assert.deepEqual(await states(a,0),['—','—','—','—','—','—'])
  await score(a,0,'4/6')
  await a.waitForSelector('tbody td:text-is("5/6")')
  await score(c,0,'3/6')
  await a.waitForSelector('tbody td:text-is("3/6")')
  assert.match(await a.getAttribute('#whatsapp','href'),/^https:\/\/api\.whatsapp\.com\/send\?text=/)
  const message=async p=>new URL(await p.getAttribute('#whatsapp','href')).searchParams.get('text')
- assert.equal(await message(a),'Mağdurs • 2026-01-01\nAda\n\nWordle TR  4/6\nWordle EN  —\nKrillion  —\nNadidle  —')
+ assert.equal(await message(a),'Mağdurs • 2026-01-01\nAda\n\nWordle TR  4/6\nWordle EN  —\nKrillion  —\nNadidle  —\nSize It Up  —\nMinellion  —')
  if(process.env.SHOTS){await a.waitForTimeout(150);await a.screenshot({path:process.env.SHOTS+'/20-whatsapp.png'})}
  assert.equal(await a.locator('#rows tr').count(),2)
  assert(!(await a.innerText('#rows')).includes('600 m'))
@@ -106,7 +112,9 @@ const b=await chromium.launch()
  const tr='Wordle Türkçe 1234 4/6\n\n⬛🟨⬛⬛🟩\n🟩🟩🟩🟩🟩\n\nhttps://wordleturkce.bundle.app/?force_refresh=3'
  const en='Wordle 1,643 X/6*\n\n⬛🟨⬛⬛🟩\n⬛🟨⬛⬛🟩'
  const nad='Nadidle #7 · 440 puan · 4.400 m\n🟦🟪🟪🟦🟪🟪🟥\nBen 4.400 metreye daldım, bugün dalanların %91’inden derine. Sen daha derine inebilir misin?\nhttps://fevkaladle.com/nadidle/k/7-440-91-mnnknns?s=wa'
- for(const [text,game,value] of [[tr,'0','4/6'],[tr.normalize('NFD').replaceAll('\n','\r\n'),'0','4/6'],[en,'1','X/6'],[real,'2','2600 m'],[nad,'3','4400 m']]){
+ const size='Size It Up #58\n\nScore: 412/500\n\n🟥🟥🟥🟥🟥 97\n🟥🟥🟥🟥⬜ 82\n🟥🟥🟥🟥🟥 100\n🟥🟥🟥⬜⬜ 60\n🟥🟥🟥🟥⬜ 73\n\nhttps://magnitudle.com/size-it-up'
+ const mine='Minellion #50\n87 blocks · Y -23 (Deepslate)\n🟫⬜🟨🟦🟪🟧⬛\nhttps://minellion.io/d/abc123'
+ for(const [text,game,value] of [[tr,'0','4/6'],[tr.normalize('NFD').replaceAll('\n','\r\n'),'0','4/6'],[en,'1','X/6'],[real,'2','2600 m'],[nad,'3','4400 m'],[size,'4','412 puan'],[mine,'5','87 blok']]){
   await c.evaluate(t=>review(t),text)
   assert.deepEqual([await c.inputValue('#which'),await c.inputValue('#suggestion')],[game,value]);await c.click('#close')
  }
@@ -135,10 +143,31 @@ const b=await chromium.launch()
  await a.waitForFunction(()=>document.querySelectorAll('#rows .grid').length===3)
  assert.equal(await cell(a,1,1).textContent(),wide)
  const text=await message(c)
- assert.equal(text,'Mağdurs • 2026-01-01\nBora\n\nWordle TR  3/6\n'+wide+'\n\nWordle EN  —\nKrillion  2600 m\n🐟🦑🏮⬛🦑🤡🫧\n\nNadidle  4400 m\n🟦🟪🟪🟦🟪🟪🟥')
- assert.deepEqual(await a.evaluate(t=>decodeGroup(t).scores,text),['3/6','','2600 m','4400 m'])
+ assert.equal(text,'Mağdurs • 2026-01-01\nBora\n\nWordle TR  3/6\n'+wide+'\n\nWordle EN  —\nKrillion  2600 m\n🐟🦑🏮⬛🦑🤡🫧\n\nNadidle  4400 m\n🟦🟪🟪🟦🟪🟪🟥\n\nSize It Up  —\nMinellion  —')
+ assert.deepEqual(await a.evaluate(t=>decodeGroup(t).scores,text),['3/6','','2600 m','4400 m','',''])
+ // Messages written before the two new games still import.
+ assert.deepEqual(await a.evaluate(t=>decodeGroup(t).scores,text.split('\nSize It Up')[0]),['3/6','','2600 m','4400 m','',''])
+ // Size It Up and Minellion: pasted, typed, out of range, other puzzles of the same sites.
+ await putGame(c,4,'#paste',size);await putGame(c,5,'#score',mine)
+ const rounds='🟥🟥🟥🟥🟥 97\n🟥🟥🟥🟥⬜ 82\n🟥🟥🟥🟥🟥 100\n🟥🟥🟥⬜⬜ 60\n🟥🟥🟥🟥⬜ 73'
+ assert.equal(await cell(c,0,5).textContent(),rounds);assert.equal(await cell(c,0,6).textContent(),'🟫⬜🟨🟦🟪🟧⬛')
+ await a.click('#refresh');await a.waitForFunction(()=>document.querySelectorAll('#rows .locked').length===2)
+ assert.deepEqual((await states(a,1)).slice(4),['🔒 Oynadı','🔒 Oynadı'])
+ const both=await message(c);assert(both.endsWith('Size It Up  412 puan\n'+rounds+'\n\nMinellion  87 blok\n🟫⬜🟨🟦🟪🟧⬛'))
+ assert.deepEqual(await a.evaluate(t=>decodeGroup(t).scores,both),['3/6','','2600 m','4400 m','412 puan','87 blok'])
+ for(const [i,bad,hint,good,out] of [[4,'501','en fazla 500','500','500 puan'],[5,'211','en fazla 210','0','0 blok']]){
+  await c.locator('article button:last-child').nth(i).click();await c.fill('#score',bad);await c.click('form button.dark')
+  await c.waitForSelector('#error:has-text("'+hint+'")');await c.fill('#score',good);await c.click('form button.dark')
+  await c.waitForSelector('article:nth-child('+(i+1)+') b:text-is("'+out+'")')
+ }
+ for(const text of [size.replace('Up #58','Up: Pop Culture #9'),size.replace('Up #58','Up\nUnlimited'),mine.replace('Minellion','Minellion Unlimited')]){
+  await c.evaluate(t=>review(t),text);await c.waitForSelector('#error:has-text("günün oyunu değil")');await c.click('#close')
+ }
+ for(const [game,score,grid] of [[4,'501 puan'],[4,'412 m'],[5,'211 blok'],[6,'1 m'],[4,'412 puan',rounds.replace('97','101')],[4,'412 puan',rounds+'\n'],[4,'412 puan',rounds.split('\n').slice(1).join('\n')],[4,'412 puan',rounds.replace('97','ev')],[5,'87 blok','🟫⬜🟨']])
+  assert.equal((await api(c,{action:'save',game,score,grid}))[0],400,score+' '+grid)
+ await putGame(c,4,'#paste',size);await putGame(c,5,'#paste',mine)
  await api(c,{action:'save',game:1,score:'2/6',grid:'⬛🟨⬛⬛⬛\n🟩🟩🟩🟩🟩'})
- const locked=(await api(a,{}))[1].players.find(x=>!x.me);assert.equal(locked.scores[1],'');assert.equal(locked.grids[1],'')
+ const locked=(await api(a,{}))[1].players.find(x=>!x.me);assert.equal(locked.scores[1],'');assert.equal(locked.grids[1],'');assert.equal(locked.played[1],true)
  for(const grid of ['cevap','⬛🟨⬛⬛⬛','⬛🟨⬛⬛⬛\nKALEM',5])assert.equal((await api(c,{action:'save',game:1,score:'2/6',grid}))[0],400)
  await api(c,{action:'save',game:1,score:''})
  assert(await a.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
@@ -157,17 +186,20 @@ const b=await chromium.launch()
  await score(c,0,'4/6');assert.equal(await cell(c,0,1).count(),0)
  await a.click('#share');assert.deepEqual(await a.evaluate(()=>sent),[])
  await a.click('#send')
- assert.deepEqual(await a.evaluate(()=>sent),['Mağdurs • 2026-01-01\nAda\n\nWordle TR  4/6\nWordle EN  —\nKrillion  500 m\nNadidle  350 m'])
+ assert.deepEqual(await a.evaluate(()=>sent),['Mağdurs • 2026-01-01\nAda\n\nWordle TR  4/6\nWordle EN  —\nKrillion  500 m\nNadidle  350 m\nSize It Up  —\nMinellion  —'])
  await a.click('#close')
 
- assert.equal(await a.locator('article a').count(),3)
+ assert.equal(await a.locator('article a').count(),4)
  await a.locator('article:first-child button.dark').click()
  assert.equal(await a.locator('iframe').getAttribute('src'),'https://wordleturkce.bundle.app/')
  assert.equal(await a.locator('#modal a').getAttribute('href'),'https://wordleturkce.bundle.app/')
  await a.click('#close')
+ // Size It Up is playable inside the page too, and the page is allowed to load it.
+ await a.locator('article:nth-child(5) button.dark').click();assert.equal(await a.locator('iframe').getAttribute('src'),'https://magnitudle.com/size-it-up');await a.click('#close')
+ assert.match((await a.request.get(base+'/')).headers()['content-security-policy'],/frame-src https:\/\/wordleturkce\.bundle\.app https:\/\/magnitudle\.com;/)
  await a.clock.fastForward('07:00')
  await a.waitForSelector('#day:text-is("2 Ocak 2026")')
- await a.waitForSelector('#progress:has-text("0 / 4")')
+ await a.waitForSelector('#progress:has-text("0 / 6")')
  await a.waitForSelector('#whatsapp',{state:'hidden'})
  assert.equal(await a.isDisabled('#prev'),false);await a.click('#prev');await a.waitForSelector('#day:text-is("1 Ocak 2026")');await a.waitForSelector('#prev:disabled')
  assert.deepEqual(errors,[])

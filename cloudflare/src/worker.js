@@ -12,23 +12,30 @@ function nameOf(s){
   requireInput(/^[\p{L}\p{N}][\p{L}\p{N} ._'-]{0,23}$/u.test(value))
   return value
 }
+// Wordle TR, Wordle EN, Krillion, Nadidle, Size It Up, Minellion
+const units=['','','m','m','puan','blok'], most=[6,6,7000,7000,500,210]
 function valueOf(game,score){
-  requireInput(typeof score==='string' && (game<2?/^[1-6X]\/6$/:/^(0|[1-9]\d{0,3}) m$/).test(score))
+  requireInput(typeof score==='string' && (game<2?/^[1-6X]\/6$/:new RegExp('^(0|[1-9]\\d{0,3}) '+units[game]+'$')).test(score))
   const n=score==='X/6'?0:parseInt(score,10)
-  requireInput(n<=7000)
+  requireInput(n<=most[game])
   return n
 }
 // Only the games' own tiles, so a grid can never carry an answer or a message.
-const tiles=['🟩🟨⬛⬜🟧🟦','🟩🟨⬛⬜🟧🟦','🫧🤡🐟🦑🏮🌟⬛','⬜🟫🟦🟥🟪🧿⬛']
+const tiles=['🟩🟨⬛⬜🟧🟦','🟩🟨⬛⬜🟧🟦','🫧🤡🐟🦑🏮🌟⬛','⬜🟫🟦🟥🟪🧿⬛','🟥⬜','🟧🟪🟦🟨⬜🟫⬛']
 function gridOf(game,score,grid){
   if(grid===undefined||grid==='')return null
   requireInput(typeof grid==='string'&&grid.length<=80)
+  if(game===4){
+    // Five rounds, each with its own points: "🟥🟥🟥🟥⬜ 82".
+    requireInput(/^(?:[🟥⬜]{5} (?:100|[1-9]?\d)(?:\n(?!$)|$)){5}$/u.test(grid))
+    return grid
+  }
   const rows=grid.split('\n').map(r=>[...r]), wide=game<2?5:7
   requireInput(rows.every(r=>r.length===wide&&r.every(t=>tiles[game].includes(t)))
     &&rows.length===(game<2?Number(score[0])||6:1))
   return grid
 }
-const format=(game,n)=>game<2?(n||'X')+'/6':n+' m'
+const format=(game,n)=>game<2?(n||'X')+'/6':n+' '+units[game]
 const signer=async env=>{
   const key=await crypto.subtle.importKey('raw',enc.encode(env.INSTANCE_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign'])
   return async text=>hex(await crypto.subtle.sign('HMAC',key,enc.encode(text)))
@@ -148,7 +155,7 @@ async function processRequest(data,env,ip){
           SUM(day>=?) AS weekPlayed,COALESCE(SUM(day>=? AND rank=best),0) AS weekWins,AVG(CASE WHEN day>=? THEN amount END) AS weekAverage
         FROM b GROUP BY member,game`,room,firstDay(env),today,today,me,monday,monday,monday)
     ])
-    const none=()=>[0,1,2,3].map(()=>({wins:0,played:0,average:null}))
+    const none=()=>units.map(()=>({wins:0,played:0,average:null}))
     const list=new Map(names.results.map(m=>[m.id,{name:m.name,me:m.id===me,week:none(),all:none()}]))
     for(const t of totals.results){
       const p=list.get(t.member)
@@ -213,7 +220,7 @@ async function processRequest(data,env,ip){
     return ok?reply({rotated:true}):denied()
   }else if(action==='save'){
     const {game,score}=data
-    requireInput(Number.isInteger(game)&&game>=0&&game<=3)
+    requireInput(Number.isInteger(game)&&game>=0&&game<units.length)
     if(score===''){
       await q(`DELETE FROM scores WHERE day=? AND game=? AND (room,member) IN (${everywhere})`,day,game,...everywhereArgs).run()
     }else{
@@ -230,20 +237,23 @@ async function processRequest(data,env,ip){
     if(!meta)return denied()
     if(data.wait===ver(meta.version))return reply({unchanged:true,version:data.wait,poll:true})
   }
-  // One consistent snapshot. Unplayed values are excluded by the join.
+  // One consistent snapshot. For a game the reader has not entered, others show only that they played.
   const {results}=await q(`SELECT r.title,r.version,r.owner=a.id AS admin,m.id,m.name,
-      m.id=a.id AS me,s.game,s.value,s.grid
+      m.id=a.id AS me,s.game,
+      CASE WHEN own.game IS NOT NULL THEN s.value END AS value,CASE WHEN own.game IS NOT NULL THEN s.grid END AS grid
     FROM members a JOIN rooms r ON r.id=a.room
     JOIN members m ON m.room=a.room AND m.revoked=0
     LEFT JOIN scores s ON s.room=m.room AND s.member=m.id AND s.day=?
-      AND EXISTS (SELECT 1 FROM scores own WHERE own.room=a.room AND own.member=a.id AND own.day=? AND own.game=s.game)
+    LEFT JOIN scores own ON own.room=a.room AND own.member=a.id AND own.day=s.day AND own.game=s.game
     WHERE a.room=? AND a.id=(${actor})
-    ORDER BY me DESC,m.slug,s.game`,day,day,room,...auth).all()
+    ORDER BY me DESC,m.slug,s.game`,day,room,...auth).all()
   if(!results.length)return denied()
   const players=new Map()
   for(const row of results){
-    if(!players.has(row.id))players.set(row.id,{name:row.name,me:!!row.me,scores:['','','',''],grids:['','','','']})
+    if(!players.has(row.id))players.set(row.id,{name:row.name,me:!!row.me,scores:units.map(()=>''),grids:units.map(()=>''),played:units.map(()=>false)})
     if(row.game===null)continue
+    players.get(row.id).played[row.game]=true
+    if(row.value===null)continue
     players.get(row.id).scores[row.game]=format(row.game,row.value)
     players.get(row.id).grids[row.game]=row.grid||''
   }

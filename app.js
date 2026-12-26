@@ -4,8 +4,16 @@ const games = [
   ['Wordle TR','https://wordleturkce.bundle.app/','Türkçe'],
   ['Wordle EN','https://www.nytimes.com/games/wordle/index.html','İngilizce'],
   ['Krillion','https://krillion.io/','İngilizce'],
-  ['Nadidle','https://fevkaladle.com/nadidle/','Türkçe']
+  ['Nadidle','https://fevkaladle.com/nadidle/','Türkçe'],
+  ['Size It Up','https://magnitudle.com/size-it-up','İngilizce'],
+  ['Minellion','https://minellion.io/','İngilizce']
 ]
+// The local Python server only knows the first four.
+if(!companion)games.length=4
+$('heads').replaceChildren(...['Oyuncu',...games.map(g=>g[0])].map(name=>Object.assign(document.createElement('th'),{textContent:name})))
+const units=['','','m','m','puan','blok']
+// These two sites allow being shown inside another page.
+const framed=[0,4]
 const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b=>b.toString(16).padStart(2,'0')).join('')
 // The service worker supplies text only after a user invokes the OS share target.
 if(location.port==='8766'){
@@ -24,19 +32,23 @@ function handleIncoming(){
   pendingText=''
   review(text)
 }
-// Taken from the games' own share code: "Wordle Türkçe 1234 4/6", "Wordle 1,643 4/6*", "Krillion #163 🦐", "Nadidle #7 · 440 puan · 4.400 m".
-const labels=[/wordle[\s-]*(?:tr\b|türkçe|turkce)|wordleturkce\.bundle/i,/wordle[\s-]*en\b|nytimes\.com|wordle\s+[\d.,]+\s+[1-6X]\s*\/\s*6/i,/\bkrillion\b/i,/\bnadidle\b/i]
+// Taken from the games' own share code: "Wordle Türkçe 1234 4/6", "Wordle 1,643 4/6*", "Krillion #163 🦐", "Nadidle #7 · 440 puan · 4.400 m",
+// "Size It Up #58 … Score: 412/500" with five rows, "Minellion #49 … 87 blocks · Y -23 (Deepslate)" with one.
+const labels=[/wordle[\s-]*(?:tr\b|türkçe|turkce)|wordleturkce\.bundle/i,/wordle[\s-]*en\b|nytimes\.com|wordle\s+[\d.,]+\s+[1-6X]\s*\/\s*6/i,/\bkrillion\b/i,/\bnadidle\b/i,/\bsize it up\b|magnitudle\.com/i,/\bminellion\b/i].slice(0,games.length)
 const gamesIn=text=>labels.map((re,i)=>re.test(text.normalize('NFC'))?i:-1).filter(i=>i>=0)
 const savedNote=()=>signedIn&&known().length>1?'Sonuç bütün gruplarına kaydedildi.':'Sonuç kaydedildi.'
+// The same sites have extra puzzles that are not the daily one everybody plays.
+const extraPuzzle=text=>/\b(?:minellion|size it up)\s+unlimited\b|\bsize it up:/i.test(text)
 function unread(text){
+  if(extraPuzzle(text))return 'Bu, günün oyunu değil. Günlük oyunun sonucunu yapıştır.'
   const seen=text.trim().replace(/\s+/g,' ')
   return seen?'Bu metinde skor bulamadım: “'+seen.slice(0,60)+(seen.length>60?'…':'')+'”. Skoru elle girebilirsin.':'Panoda metin yok. Oyunda önce sonucu kopyala.'
 }
 // The emoji rows of a share text, or '' when they are missing or do not fit the score.
-const tiles=['🟩🟨⬛⬜🟧🟦','🟩🟨⬛⬜🟧🟦','🫧🤡🐟🦑🏮🌟⬛','⬜🟫🟦🟥🟪🧿⬛']
+const tiles=['🟩🟨⬛⬜🟧🟦','🟩🟨⬛⬜🟧🟦','🫧🤡🐟🦑🏮🌟⬛','⬜🟫🟦🟥🟪🧿⬛','🟥⬜','🟧🟪🟦🟨⬜🟫⬛']
 function gridIn(i,text,score){
-  const rows=text.replace(/\uFE0F/g,'').match(new RegExp('['+tiles[i]+']{'+(i<2?5:7)+'}','gu'))||[]
-  return score&&rows.length===(i<2?Number(score[0])||6:1)?rows.join('\n'):''
+  const rows=text.replace(/\uFE0F/g,'').match(new RegExp('['+tiles[i]+']{'+(i<2||i===4?5:7)+'}'+(i===4?' (?:100|[1-9]?\\d)(?!\\d)':''),'gu'))||[]
+  return score&&rows.length===(i<2?Number(score[0])||6:i===4?5:1)?rows.join('\n'):''
 }
 function review(raw){
   const text=raw.trim()
@@ -400,12 +412,12 @@ function drawStats(){
       const row=add(box,'div','rank'+(r.me?' self':''))
       add(row,'strong','',r.name+(r.me?' (sen)':''))
       add(row,'span','',r.wins+' birincilik')
-      if(i!==undefined)add(row,'span','','Ort. '+r.average.toLocaleString('tr-TR',{maximumFractionDigits:i<2?1:0})+(i<2?'':' m'))
+      if(i!==undefined)add(row,'span','','Ort. '+r.average.toLocaleString('tr-TR',{maximumFractionDigits:i<2?1:0})+(i<2?'':' '+units[i]))
       add(row,'span','',r.played+(i===undefined?' oyun':' gün'))
     }
   }
   const sum=(list,k)=>list.reduce((n,x)=>n+x[k],0)
-  board('Dört oyun toplamı',stats.players.map(p=>({name:p.name,me:p.me,wins:sum(p[range],'wins'),played:sum(p[range],'played'),average:null})))
+  board('Bütün oyunlar',stats.players.map(p=>({name:p.name,me:p.me,wins:sum(p[range],'wins'),played:sum(p[range],'played'),average:null})))
   games.forEach(([name],i)=>board(name,stats.players.map(p=>({name:p.name,me:p.me,...p[range][i]})),i))
   add($('boards'),'p','','Lider, en çok gün birinci olandır. Oyunlarda eşitlik olursa ortalamaya bakılır. Bilinemeyen Wordle 7 deneme sayılır. Bugün skorunu girmediğin oyun, sen girene kadar hesaba katılmaz.')
 }
@@ -413,7 +425,9 @@ function drawStats(){
 function art(i){
   const stars='<path d="M23 22v18m-9-9h18M131 87v14m-7-7h14" stroke-width="3"/><circle cx="116" cy="16" r="3" fill="#222"/>'
   const tile=(x,y,r,c,l)=>`<g transform="translate(${x} ${y}) rotate(${r} 28 28)"><rect y="4" width="56" height="56" rx="10" fill="#242322"/><rect width="56" height="56" rx="10" fill="${c}"/><text x="28" y="41" font-size="37" text-anchor="middle" stroke="none" fill="#242322">${l}</text></g>`
-  return `<svg aria-hidden="true" viewBox="0 0 150 125" fill="none" stroke="#242322" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">${stars}${i<2?tile(29,47,-13,'#fffdf4',i?'W':'T')+tile(72,26,12,i?'#ffb541':'#6be3a4',i?'E':'Ş'):i===2?
+  return `<svg aria-hidden="true" viewBox="0 0 150 125" fill="none" stroke="#242322" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">${stars}${i<2?tile(29,47,-13,'#fffdf4',i?'W':'T')+tile(72,26,12,i?'#ffb541':'#6be3a4',i?'E':'Ş'):i===4?
+  '<path fill="#fffdf4" d="M22 104V36h24v68Z"/><path d="M22 53h10M22 70h14M22 87h10" stroke-width="3"/><path fill="#ff7b6b" d="M62 104V74h26v30Z"/><path fill="#ffce51" d="M98 104V52q0-14 14-14t14 14v52Z"/><path d="M12 104h124"/><path d="M75 62V44m-6 7 6-7 6 7" stroke-width="3.6"/>':i===5?
+  '<g transform="rotate(-8 75 68)"><path fill="#8a5a3c" d="M36 42h74v66H36Z"/><path fill="#6fc35a" d="M36 42h74v21h-9v8H88v-8H75v11H62V63H49v8H36Z"/><path fill="#b98560" stroke="none" d="M47 82h11v11H47zm36 6h11v11H83z"/></g><path fill="#c98d4f" d="m64 92 44-52 9 8-44 52Z"/><path fill="#5fd6e0" d="M80 24q34-2 50 36l-10 5Q105 40 77 36Z"/>':i===2?
   '<g transform="rotate(-12 75 65)"><path d="M62 48V24h22v10H73v14M45 61 20 46v40l25-13" fill="#ff865d"/><rect x="33" y="41" width="100" height="55" rx="28" fill="#ffce51"/><circle cx="98" cy="68" r="21" fill="#fff"/><circle cx="98" cy="68" r="14" fill="#55b9ef"/><path d="m93 66 5-5" stroke="white"/><path d="M48 63h12m-12 9h12"/></g><circle cx="134" cy="31" r="6" fill="white"/>':
   '<path fill="#ff8b84" d="M38 66Q32 20 75 20T112 66Q126 82 135 67Q143 90 115 91Q124 113 99 101L87 90Q76 121 64 92Q33 119 37 90Q9 93 15 70Q28 82 38 66Z"/><path d="M57 50v9m34-9v9" stroke-width="6"/><path d="M67 63q7 10 14 0"/><path d="M51 40q5-8 16-9" stroke="#ffe9d4" stroke-width="5"/>'}</svg>`
 }
@@ -448,7 +462,7 @@ function render(){
   $('title').textContent=day===today()?'Günün oyunları':'Geçmiş sonuçlar'
   $('profile').textContent=me?.name||(guest?'Giriş yap':signedIn?localStorage.accountName:'Başla')
   const count=me?.scores.filter(Boolean).length||0
-  $('progress').innerHTML='<span>'+[0,1,2,3].map(i=>'<i class="'+(i<count?'done':'')+'"></i>').join('')+'</span>'+count+' / 4 sonuç kaydedildi'
+  $('progress').innerHTML='<span>'+games.map((_,i)=>'<i class="'+(i<count?'done':'')+'"></i>').join('')+'</span>'+count+' / '+games.length+' sonuç kaydedildi'
   $('cards').replaceChildren()
   const local=me?friends(day).filter(f=>!players.some(p=>keyName(p.name)===keyName(f.name))):[]
   games.forEach(([name,url,lang],i)=>{
@@ -456,8 +470,7 @@ function render(){
     const score=me?.scores[i]
     const standalone=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches
     const target=standalone?'':' target="_blank"'
-    // Only Wordle TR allows being shown inside another page.
-    const open=i===0?'<button class="dark">Oyna</button>':'<a'+target+' rel="noopener noreferrer" href="'+url+'">Oyna ↗</a>'
+    const open=framed.includes(i)?'<button class="dark">Oyna</button>':'<a'+target+' rel="noopener noreferrer" href="'+url+'">Oyna ↗</a>'
     card.innerHTML=art(i)+'<small>'+lang+'</small><h2>'+name+'</h2><b></b><p class="leader"></p><div>'+(day===today()?open:'')+'<button>'+(score?'Düzenle':'＋ Sonuç ekle')+'</button></div>'
     card.querySelector('b').textContent=score||''
     // Without your own score the leader would give the others' results away.
@@ -465,7 +478,7 @@ function render(){
     card.querySelector('.leader').textContent=!member?'':!score?'👑 Lider: 🔒':names.length?'👑 Lider: '+names.join(', '):'👑 Lider: —'
     card.querySelector('.leader').title=names.join(', ')
     if(day===today()){
-      if(i===0) card.querySelector('button').onclick=play
+      if(framed.includes(i)) card.querySelector('button').onclick=()=>play(i)
       else card.querySelector('a').onclick=()=>{
         edit(i)
         if(standalone)sessionStorage.setItem('returnGame',JSON.stringify({i,day,hash:location.hash}))
@@ -475,15 +488,19 @@ function render(){
     $('cards').append(card)
   })
   $('rows').replaceChildren()
-  const list=players.length?players:[{name:'Sen',scores:['','','','']}]
+  const list=players.length?players:[{name:'Sen',me:true,scores:[]}]
   for(const p of [...list,...local]){
     const row=$('rows').insertRow()
     if(p.me)row.className='self'
     if(local.includes(p))row.className='local'
-    row.insertCell().textContent=p.name+(p.me?' (sen)':local.includes(p)?' · yerel':'')
-    p.scores.forEach((v,i)=>{
-      const cell=row.insertCell(), locked=!p.me&&!me?.scores[i]
-      cell.textContent=locked?'🔒':v||'—'
+    row.insertCell().textContent=p.name+(p.me&&players.length?' (sen)':local.includes(p)?' · yerel':'')
+    games.forEach(([name],i)=>{
+      const v=p.scores[i]||'', cell=row.insertCell(), locked=!p.me&&!me?.scores[i]
+      cell.dataset.game=name
+      // Before your own score only this much is known: played or not.
+      const played=local.includes(p)?!!v:p.played?.[i]
+      cell.textContent=!locked?v||'—':played===undefined?'🔒':played?'🔒 Oynadı':'Oynamadı'
+      if(locked)cell.className=played===false?'waiting':'locked'
       if(locked||!v||!p.grids?.[i])return
       const grid=document.createElement('pre')
       grid.className='grid'
@@ -524,9 +541,10 @@ $('close').onclick=()=>$('modal').close()
 $('modal').onclose=()=>{
   if(!$('modal').open){sessionStorage.removeItem('returnGame');$('content').replaceChildren();handleIncoming()}
 }
-function play(){
-  openBox('Wordle TR','<a href="'+games[0][1]+'" target="_blank" rel="noopener noreferrer">Kendi sitesinde aç ↗</a> <button id="add">Sonuç ekle</button><iframe sandbox="allow-scripts allow-same-origin allow-forms" title="Wordle Türkçe" allow="clipboard-write" src="'+games[0][1]+'"></iframe>')
-  $('add').onclick=()=>me?edit(0):profile(()=>edit(0))
+function play(i){
+  const [name,url]=games[i]
+  openBox(name,'<a href="'+url+'" target="_blank" rel="noopener noreferrer">Kendi sitesinde aç ↗</a> <button id="add">Sonuç ekle</button><iframe sandbox="allow-scripts allow-same-origin allow-forms" title="'+name+'" allow="clipboard-write; web-share" src="'+url+'"></iframe>')
+  $('add').onclick=()=>me?edit(i):profile(()=>edit(i))
 }
 const signOutHtml='<p id="who"></p><button id="signOut">Çıkış yap</button> <button id="newPass">Şifre değiştir</button> <button id="resetPass" hidden>Arkadaşının şifresini sıfırla</button>'
 function accountButtons(){
@@ -607,6 +625,11 @@ $('profile').onclick=()=>profile()
 
 function parse(i,value){
   if(value.includes('Mağdurs •'))return ''
+  if(i>3){
+    if(extraPuzzle(value))return ''
+    const hits=[...value.matchAll(i===4?/(?:^|\s)(\d{1,3})\s*\/\s*500(?!\d)/g:/(?:^|\s)(\d{1,3})\s*(?:blocks?|blok)\b/ig)]
+    return hits.length===1?Number(hits[0][1])+' '+units[i]:''
+  }
   if(i===0||i===2){
     if(value.length>4096||/\b(nadidle|wordle en)\b/i.test(value))return ''
     value=value.replace(/[:()]/g,' ')
@@ -648,7 +671,7 @@ function edit(i,pending=''){
   function preview(){
     $('content').querySelector('.grid').textContent=grid&&cleanScore(i,$('score').value+(depthOnly?' m':''))===gridScore?grid:''
   }
-  openBox(games[i][0]+' sonucu','<form>'+(depthOnly?'':'<label>Paylaşım metnini yapıştır<textarea id="paste" rows="3" placeholder="Oyundan kopyaladığın metin"></textarea></label>')+'<label>'+(depthOnly?'Kaç metre?':'Sonuç')+(i<2?'<select id="score" required><option value="">Deneme sayısı</option>'+[1,2,3,4,5,6,'X'].map(n=>'<option>'+n+'/6</option>').join('')+'</select>':depthOnly?'<input id="score" required maxlength="8" inputmode="numeric" autocomplete="off" placeholder="350" autofocus>':'<input id="score" required  placeholder="Örneğin 375">')+'</label><p>'+(depthOnly?'Oyun sonunda indiğin derinliği yaz. 1 puan = 10 m. WhatsApp’a gönderdiğin Nadidle mesajını da buraya yapıştırabilirsin.':i===2?'Oyundaki puanını yaz veya metni yapıştır. Tabloda metre olarak görünür: 1 puan = 10 m.':'Metni yapıştırırsan renkli kareler de tabloda görünür.')+'</p><pre class="grid"></pre><button class="dark">Kaydet</button> '+(old?'<button type="button" id="remove">Sil</button>':'')+'</form>')
+  openBox(games[i][0]+' sonucu','<form>'+(depthOnly?'':'<label>Paylaşım metnini yapıştır<textarea id="paste" rows="3" placeholder="Oyundan kopyaladığın metin"></textarea></label>')+'<label>'+(depthOnly?'Kaç metre?':'Sonuç')+(i<2?'<select id="score" required><option value="">Deneme sayısı</option>'+[1,2,3,4,5,6,'X'].map(n=>'<option>'+n+'/6</option>').join('')+'</select>':depthOnly?'<input id="score" required maxlength="8" inputmode="numeric" autocomplete="off" placeholder="350" autofocus>':'<input id="score" required  '+(i>3?'inputmode="numeric" ':'')+'placeholder="Örneğin '+(i===4?412:i===5?87:375)+'">')+'</label><p>'+(depthOnly?'Oyun sonunda indiğin derinliği yaz. 1 puan = 10 m. WhatsApp’a gönderdiğin Nadidle mesajını da buraya yapıştırabilirsin.':i===4?'Beş turun toplam puanını yaz (en fazla 500) veya metni yapıştır. Metinle renkli kareler de görünür.':i===5?'Kaç blok kazdığını yaz veya metni yapıştır. Metinle renkli kareler de görünür.':i===2?'Oyundaki puanını yaz veya metni yapıştır. Tabloda metre olarak görünür: 1 puan = 10 m.':'Metni yapıştırırsan renkli kareler de tabloda görünür.')+'</p><pre class="grid"></pre><button class="dark">Kaydet</button> '+(old?'<button type="button" id="remove">Sil</button>':'')+'</form>')
   $('score').value=depthOnly?(pending||old).replace(/ m$/,''):pending||old
   $('score').oninput=preview
   preview()
@@ -696,7 +719,7 @@ function edit(i,pending=''){
       keep(score)
       score=gridScore
     }
-    if(score&&!cleanScore(i,score)){ $('error').textContent=i===2?'Puanını yaz. Örneğin 375 (en fazla 700).':'Geçerli bir sonuç gir. Örneğin 350.';return }
+    if(score&&!cleanScore(i,score)){ $('error').textContent=i===4?'Puanını yaz. Örneğin 412 (en fazla 500).':i===5?'Kazdığın blok sayısını yaz. Örneğin 87 (en fazla 210).':i===2?'Puanını yaz. Örneğin 375 (en fazla 700).':'Geçerli bir sonuç gir. Örneğin 350.';return }
     if(!me)return profile(()=>edit(i,score))
     const value=cleanScore(i,score)
     if(await sync({game:i,score:value,grid:value===gridScore?grid:''})){
@@ -729,7 +752,7 @@ $('invite').onclick=()=>{
 $('share').onclick=()=>{
   if(!me?.scores.some(Boolean)) return notice('Önce bir oyun sonucu ekle.')
   if(!validName(me.name))return profile(()=>$('share').click())
-  shareBox('Sonuçları paylaş',ownMessage(),'Dört oyun tek mesajda')
+  shareBox('Sonuçları paylaş',ownMessage(),'Bütün oyunlar tek mesajda')
 }
 const ownMessage=()=>('Mağdurs • '+day+'\n'+me.name+'\n\n'+games.map(([name],i)=>name+'  '+(me.scores[i]||'—')+(me.scores[i]&&me.grids?.[i]?'\n'+me.grids[i]+'\n':'')).join('\n')).trimEnd()
 function move(n){
@@ -749,6 +772,10 @@ $('refresh').onclick=()=>sync()
 function cleanScore(i,raw){
   const text=String(raw??'').trim()
   if(i<2) return /^[1-6X]\/6$/.test(text)?text:''
+  if(i>3){
+    const n=text.match(i===4?/^(\d{1,3})\s*(?:\/\s*500|puan|points?)?$/i:/^(\d{1,3})\s*(?:blok|blocks?)?$/i)
+    return n&&Number(n[1])<=(i===4?500:210)?Number(n[1])+' '+units[i]:''
+  }
   const m=text.match(/^(\d{1,4}|\d[.,]\d{3})\s*(m|metre|meters?|puan|points?)?$/i)
   if(!m)return ''
   // Krillion shows points, so a number without a unit is points there. One point is 10 metres.
@@ -763,14 +790,16 @@ function friends(d){
 }
 function decodeGroup(raw){
   // Emoji rows are for people, the import reads the score lines.
-  const lines=raw.trim().split(/\r?\n/).filter(s=>s.trim()&&!/^[\p{Extended_Pictographic}\uFE0F\s]+$/u.test(s))
+  const lines=raw.trim().split(/\r?\n/).filter(s=>s.trim()&&!/^[\p{Extended_Pictographic}\uFE0F\s]+(?: \d{1,3})?$/u.test(s))
   if(raw.length>4096)throw Error()
   const date=lines[0]?.match(/^Mağdurs • (\d{4}-\d\d-\d\d)$/)?.[1]
   const name=lines[1]?.trim()
   if(!date||date>today()||date<since||dates.format(new Date(date+'T12:00Z'))!==date||
-    !name||!validName(name)||lines.length!==6||keyName(name)===keyName(me.name))throw Error()
+    !name||!validName(name)||![6,2+games.length].includes(lines.length)||keyName(name)===keyName(me.name))throw Error()
   const scores=games.map(([title],i)=>{
     const line=lines[i+2]
+    // Messages from before the last two games end at the fourth.
+    if(line===undefined)return ''
     if(!line.startsWith(title+' '))throw Error()
     const raw=line.slice(title.length).trim()
     if(raw==='—')return ''
@@ -798,7 +827,7 @@ function importBox(initial=''){
       $('confirm').onclick=async()=>{
         const all=friends(date)
         let player=all.find(match)
-        if(!player){player={name,scores:['','','','']};all.push(player)}
+        if(!player){player={name,scores:games.map(()=>'')};all.push(player)}
         scores.forEach((s,i)=>{if(s)player.scores[i]=s})
         try{localStorage.setItem(friendsKey(date),JSON.stringify(all))}
         catch{$('error').textContent='Tarayıcıya kaydedilemedi.';return}

@@ -21,7 +21,7 @@ await post({action:'create',room,token:a,title:'Bir'})
 assert.equal((await post({action:'login',token:b,name:'irmak',password:p1})).rooms[0].title,'Bir')
 await post({action:'save',room,token:b,game:0,score:'3/6'})
 const seen=await post({action:'read',room,token:a})
-assert.deepEqual(seen.players,[{name:'Irmak',me:true,scores:['3/6','','',''],grids:['','','','']}])
+assert.deepEqual(seen.players,[{name:'Irmak',me:true,scores:['3/6','','','','',''],grids:['','','','','',''],played:[true,false,false,false,false,false]}])
 // Opening an invitation again as a member must not consume it.
 const {invite}=await post({action:'invite',room,token:b}), g=id()
 await post({action:'join',room,token:a,invite})

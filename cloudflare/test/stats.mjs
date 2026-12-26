@@ -22,6 +22,7 @@ await save(a,at(10),0,'4/6');await save(b,at(10),0,'2/6');await save(c,at(10),0,
 await save(a,at(9),0,'3/6');await save(b,at(9),0,'3/6')
 await save(a,at(9),2,'900 m');await save(b,at(9),2,'2600 m')
 await save(c,at(8),1,'X/6')
+await save(a,at(9),4,'412 puan');await save(b,at(9),4,'388 puan');await save(a,at(9),5,'87 blok')
 // Today: Can beats everyone, but Ada must not learn that before playing.
 await save(c,today,0,'1/6');await save(b,today,0,'5/6')
 let s=await stats(a)
@@ -31,6 +32,8 @@ assert.deepEqual(s.of('Bora').all[0],{wins:2,played:2,average:2.5})
 assert.deepEqual(s.of('Can').all[0],{wins:0,played:1,average:7})
 assert.deepEqual(s.of('Can').all[1],{wins:0,played:1,average:7})
 assert.deepEqual(s.of('Bora').all[2],{wins:1,played:1,average:2600})
+assert.deepEqual([4,5].map(i=>s.of('Ada').all[i]),[{wins:1,played:1,average:412},{wins:1,played:1,average:87}])
+assert.deepEqual(s.of('Bora').all[4],{wins:0,played:1,average:388})
 assert.deepEqual(s.of('Can').week[0],{wins:0,played:0,average:null})
 await save(a,today,0,'4/6');s=await stats(a)
 assert.deepEqual(s.of('Can').week[0],{wins:1,played:1,average:1})
@@ -60,8 +63,9 @@ try{
  const first=i=>p.locator('.board .first').nth(i).textContent()
  assert.equal(await first(3),'👑 Haftanın lideri: Ada');await shot(p,'1-hafta')
  await p.click('#all')
- // Three wins each in total: a shared lead.
- assert.equal(await first(0),'👑 Genel lider: Ada, Bora');assert.equal(await first(1),'👑 Genel lider: Bora');assert.equal(await first(2),'👑 Genel lider: —')
+ // Ada has five wins in total, Bora three.
+ assert.equal(await first(0),'👑 Genel lider: Ada')
+ assert.match(await p.locator('.board[data-game="4"]').innerText(),/Ort\. 412 puan/);assert.match(await p.locator('.board[data-game="5"]').innerText(),/Ort\. 87 blok/);assert.equal(await first(1),'👑 Genel lider: Bora');assert.equal(await first(2),'👑 Genel lider: —')
  assert.equal(await p.locator('.board[data-game="0"] .rank').first().innerText().then(t=>t.replace(/\s+/g,' ')),'Bora 2 birincilik Ort. 3,3 3 gün')
  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await shot(p,'2-genel')
  // A new score updates the open page, and the back button returns to the games.

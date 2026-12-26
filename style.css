@@ -32,6 +32,8 @@ article{position:relative;border:var(--line);box-shadow:3px 4px var(--ink);borde
 article:nth-child(2){background:#ffe298}
 article:nth-child(3){background:#b8dffa}
 article:nth-child(4){background:#dbccff}
+article:nth-child(5){background:#ffcbc0}
+article:nth-child(6){background:#d6e3a5}
 small{font-weight:bold;font-size:13px}
 article h2{margin:5px 0;font-size:34px}
 article b{display:block;min-height:27px;max-width:60%;overflow-wrap:anywhere}
@@ -126,15 +128,12 @@ summary{font-size:14px;cursor:pointer;font-weight:bold}
  .scroll{overflow:hidden}
  table,tbody{display:block}
  thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
- tbody tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:10px 4px 14px}
+ tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));row-gap:9px;padding:10px 4px 14px}
  tbody tr+tr{border-top:1px solid #ddd}
  tbody td{border:none;padding:3px 0;white-space:nowrap;font-weight:700;font-size:14px}
  tbody td:first-child{grid-column:1/-1;max-width:none;padding:3px 11px 10px}
  tbody td:not(:first-child):before{display:block;font-size:11px;color:#565852;margin-bottom:5px;font-weight:500}
- tbody td:nth-child(2):before{content:'Wordle TR'}
- tbody td:nth-child(3):before{content:'Wordle EN'}
- tbody td:nth-child(4):before{content:'Krillion'}
- tbody td:nth-child(5):before{content:'Nadidle'}
+ tbody td[data-game]:before{content:attr(data-game)}
  dialog{padding:21px 16px;max-height:90dvh}
  dialog h2{font-size:23px}
  #whatsapp{bottom:calc(12px + env(safe-area-inset-bottom))}
@@ -172,10 +171,12 @@ article .leader:empty{display:none}
 #boards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:14px 0 30px}
 .board{border:var(--line);border-radius:18px;padding:16px;background:#fff1cf;min-width:0}
 .board:first-child,#boards>p{grid-column:1/-1}
-.board[data-game="0"]{background:#bce8cd}.board[data-game="1"]{background:#ffe298}.board[data-game="2"]{background:#b8dffa}.board[data-game="3"]{background:#dbccff}
+.board[data-game="0"]{background:#bce8cd}.board[data-game="1"]{background:#ffe298}.board[data-game="2"]{background:#b8dffa}.board[data-game="3"]{background:#dbccff}.board[data-game="4"]{background:#ffcbc0}.board[data-game="5"]{background:#d6e3a5}
 .board h2{font-size:22px}
 .board .first{margin:6px 0 10px;color:var(--ink);font-weight:700;font-size:15px;overflow-wrap:anywhere}
 .rank{display:grid;grid-template-columns:repeat(3,auto);justify-content:start;gap:2px 14px;padding:9px 11px;margin-top:6px;border-radius:11px;background:#ffffffa8;font-size:13px}
 .rank.self{background:#fff}
 .rank strong{grid-column:1/-1;font-size:14px;letter-spacing:0;font-weight:700;margin:0;overflow-wrap:anywhere}
 @media(max-width:760px){#boards{grid-template-columns:1fr;gap:12px}}
+tbody td.locked,tbody td.waiting{font-size:13px;font-weight:600}
+tbody td.waiting{color:#85857c;font-weight:400}
