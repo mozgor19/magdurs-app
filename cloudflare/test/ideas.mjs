@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 const base=process.env.BASE||'http://127.0.0.1:8787'
 const id=()=>randomBytes(16).toString('hex'), day='2026-01-01'
 async function post(token,action,p={},expected=200){
- const res=await fetch(base+'/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room,token,action,day,...p})})
+ const res=await fetch(base+'/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room,token,action,day,...(action==='suggest'&&p.url?{result:'3/6'}:{}),...p})})
  const r=await res.json();assert.equal(res.status,expected,JSON.stringify([action,p,res.status,r]));return r
 }
 const room=id(),a=id(),b=id(),c=id(),z=id()
@@ -44,7 +44,7 @@ try{
  }
  const p=await open(devices['iPhone 13'],b,'Bora')
  await p.waitForSelector('.idea:has-text("Ada önerdi")');assert.equal(await p.locator('.idea button').count(),0)
- const suggest=async(url,title='')=>{await p.click('#suggest');await p.fill('#ideaUrl',url);await p.fill('#ideaTitle',title);await p.click('form button.dark')}
+ const suggest=async(url,title='')=>{await p.click('#suggest');await p.fill('#ideaUrl',url);await p.fill('#ideaTitle',title);if(url)await p.fill('#sample','Skor 4/6');await p.click('form button.dark')}
  await suggest('merhaba');await p.waitForSelector('#error:has-text("Oyunun linkini yapıştır")');await p.click('#close')
  await suggest(base+'/#'+room);await p.waitForSelector('#error:not(:empty)');await p.click('#close')
  await suggest('http://www.ornek.org/');await p.waitForSelector('#error:has-text("zaten önerilmiş")');await p.click('#close')

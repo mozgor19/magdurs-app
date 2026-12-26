@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 const base=process.env.BASE||'http://127.0.0.1:8787'
 const id=()=>randomBytes(16).toString('hex'), day=new Date(Date.now()+10800000).toISOString().slice(0,10), room=id(),a=id(),b=id()
 async function post(token,action,p={}){
- const res=await fetch(base+'/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room,token,action,day,...p})})
+ const res=await fetch(base+'/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room,token,action,day,...(action==='suggest'&&p.url?{result:'3/6'}:{}),...p})})
  const r=await res.json();assert.equal(res.status,200,JSON.stringify([action,r]));return r
 }
 for(const [t,name] of [[a,'Ada'],[b,'Bora']])await post(t,'register',{name,password:'1'.repeat(64)})
@@ -45,6 +45,31 @@ try{
  r=await post(b,'read');assert.deepEqual([r.games[0].lower,r.players.find(q=>q.me).extra[vexle].score,r.players.find(q=>q.me).extra[vexle].grid],[0,'20/100',rows])
  // From now on the card is for the drawing. The other game's 3/6 stays out and says why.
  assert.equal(await read(guess),'');await p.evaluate(t=>review(t),guess);assert.match(await p.textContent('#error'),/diğer oyunu.*Daily Draw/);await p.click('#close')
+
+ // A new game needs an example. What is read wrongly is corrected once and read right from then on.
+ const chess=(hearts,title='Slow Your Roll')=>title+'\nhttps://www.chess.com/daily/2026-12-26\n\n'+hearts+'\n\n🟡🟩⬜👑🟡🟩🟡🟡\n🟡⬜🟩🟡🟩⬜🟡🟡\n⬜🟡🟡🟩⬜🟩⬜🟩\n🟩⚫🟡🟡⚫🟡🟩⬜\n⬜🟩⬜🟩🟡🟩⬜🟩\n🟩⚫🟩⬜⚫⬜🟩⬜\n⚫⚫⚫🟩⬜🟩⚫⚫\n⚫⚫🟩👑⚫⬜🟩⚫'
+ await p.click('#tabIdeas');await p.click('#suggest');assert.equal(await p.isVisible('#sample'),false)
+ await p.fill('#ideaUrl','https://ornek.example.com/');await p.click('form button.dark');await p.waitForSelector('#error:has-text("örnek bir sonuç")')
+ await p.fill('#sample',chess('💚💚💚💚🖤 Awesome!'));assert.match(await p.textContent('#learnedNote'),/bulamadım/)
+ await p.fill('#answer','9/9');await p.click('form button.dark');await p.waitForSelector('#error:has-text("geçmiyor")')
+ await p.fill('#answer','4/5');await p.selectOption('#wins','0')
+ if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/71-ornek.png'})
+ await p.click('form button.dark');await p.waitForSelector('#modal',{state:'hidden'})
+ r=await post(a,'read');const idea=r.suggestions.find(x=>x.url.includes('ornek'));r=await post(a,'adopt',{id:idea.id});const made=r.games[1]
+ assert.deepEqual([made.lower,made.rule],[0,{k:'count',e:'💚',n:0,c:1}]);assert(!JSON.stringify(r.games).includes('4/5'))
+ await p.reload();await p.waitForFunction(()=>games.length===8);for(const [text,out] of [[chess('💚💚🖤🖤🖤 Nice'),'2/5'],[chess('💚💚💚💚💚 Perfect! 🎉','Queen 7 Trap'),'5/5'],[chess('🖤🖤🖤🖤🖤'),'0/5'],['Chess bugün güzeldi 12','']])assert.equal(await p.evaluate(t=>cleanScore(7,parse(7,t)),text),out)
+ assert.equal(await p.evaluate(t=>gridIn(7,t,'4/5').split('\n').length,chess('💚💚💚💚🖤 Awesome!')),8)
+ assert.deepEqual(await p.evaluate(t=>learn(t,'4'),chess('💚💚💚💚🖤 Awesome!')),{k:'count',e:'💚',n:0})
+ // The same lesson for a game that is already there. Only who may change the game sees it.
+ await p.evaluate(()=>edit(7));assert.equal(await p.locator('#teach').count(),1);await p.click('#close')
+ const plain='Günün oyunu 26\nSeviye 7 • 1,250 xp • sıra 88'
+ await p.evaluate(()=>teachBox(7));await p.fill('#sample',plain);await p.fill('#answer','1250');await p.click('form button.dark')
+ await p.waitForFunction(()=>document.querySelector('#score')?.value==='1250');await p.click('#close')
+ assert.equal(await p.evaluate(()=>cleanScore(7,parse(7,'Günün oyunu 27\nSeviye 9 • 980 xp • sıra 3'))),'980')
+ // The server insists too, and takes no odd lessons.
+ const raw=async(action,p)=>(await fetch(base+'/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room,token:a,action,day,...p})})).status
+ assert.deepEqual([await raw('suggest',{url:'https://baska.example.com/'}),await raw('suggest',{url:'https://baska.example.com/',result:'çok iyi'}),await raw('tune',{game:made.id,rule:{k:'eval'}}),await raw('tune',{game:made.id,rule:{k:'num',b:'x'.repeat(30)}}),await raw('tune',{game:made.id})],[409,400,400,400,400])
+ console.log('OK lesson: example required, corrected, learned, for old games too')
  assert.deepEqual(errors,[])
  console.log('OK Vexle: percentage, rows, the other game kept out\nOK dialog: cross and message always in sight, closes, stays above the keyboard')
 }finally{await browser.close()}

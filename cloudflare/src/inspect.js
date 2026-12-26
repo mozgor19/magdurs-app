@@ -11,6 +11,31 @@ const elsewhere=/(^|\.)(youtube\.com|youtu\.be|wikipedia\.org|instagram\.com|tik
 const strong=/(?<!\p{L})(?:games?|oyunu?|oyunları?|oyunudur|puzzles?|bulmacas?ı?|wordle|trivia|quiz(?:zes)?|crosswords?|sudoku|solitaire|jeux?|juegos?|spiele?|jogos?|gioco|giochi)(?!\p{L})/giu
 const weak=/(?<!\p{L})(?:guess\p{L}*|tahmin\p{L}*|play\p{L}*|oyna\p{L}*|solve\p{L}*|daily|günlük|level|score|skor|puan|streak|challenge|tries|attempts|deneme\p{L}*)(?!\p{L})/giu
 
+// What a game is about, in its page's words. The page's own title counts most. app.js has a drawing for each of these.
+const topics=Object.entries({
+  chess:'chess|satranç|checkmate',
+  flag:'flags?|bayra(?:k|ğı)\\p{L}*|vexillolog\\p{L}*',
+  map:'geograph\\p{L}*|geo\\p{L}*|coğrafya|countr(?:y|ies)|ülke\\p{L}*|maps?|harita\\p{L}*|globle|globe|world|dünya|cit(?:y|ies)|şehir\\p{L}*|capitals?|streets?',
+  music:'music\\p{L}*|müzi\\p{L}*|songs?|şarkı\\p{L}*|heardle|bands?|bandle|melod\\p{L}*|lyrics?|albums?|artists?|tunes?',
+  film:'movies?|films?|filmi|cinema|sinema|actors?|actress\\p{L}*|oyuncular|tv|dizi\\p{L}*|framed|series',
+  number:'sudoku|numbers?|sayı\\p{L}*|math\\p{L}*|matematik|nerdle|digits?|rakam\\p{L}*|equations?|calculat\\p{L}*|denklem',
+  word:'words?|kelime\\p{L}*|sözcük\\p{L}*|letters?|harf\\p{L}*|spell\\p{L}*|crosswords?|vocabulary|anagrams?|bulmaca kelime',
+  animal:'animals?|hayvan\\p{L}*|birds?|kuş\\p{L}*|dogs?|cats?|kedi\\p{L}*|köpek\\p{L}*|fish|species|zoo\\p{L}*|dinosaurs?|insects?',
+  food:'foods?|yemek\\p{L}*|recipes?|tarif\\p{L}*|dish(?:es)?|cuisines?|mutfak|restaurants?|cook\\p{L}*|fruits?|calories?',
+  picture:'pictures?|images?|photos?|fotoğraf\\p{L}*|resim\\p{L}*|paintings?|artworks?|drawings?|pixels?|çizim\\p{L}*',
+  sport:'football\\p{L}*|soccer|futbol\\p{L}*|basketball|basketbol|nba|nfl|baseball|tennis|tenis|athletes?|players?|sports?|spor|formula',
+  game:'video games?|gamedle|pok[eé]mon|pokedle|league of legends|loldle|minecraft|champions?|video oyun\\p{L}*|characters?|anime',
+  price:'prices?|fiyat\\p{L}*|costco|costs?|trade|exports?|products?|ürün\\p{L}*|money|econom\\p{L}*',
+  time:'histor\\p{L}*|tarih\\p{L}*|years?|dates?|timeline|kronoloji|events?',
+  people:'celebrit\\p{L}*|famous|ünlü\\p{L}*|persons?|faces?|who am i|ben kimim|biograph\\p{L}*',
+  color:'colou?rs?|renk\\p{L}*|hex codes?|palette'
+}).map(([topic,words])=>[topic,new RegExp('(?<!\\p{L})(?:'+words+')(?!\\p{L})','giu')])
+export function topicOf(title,about=''){
+  const kinds=(re,s)=>new Set((s.replace(/([a-zçğıöşü])([A-ZÇĞİÖŞÜ])/g,'$1 $2').match(re)||[]).map(w=>w.toLowerCase())).size
+  const best=topics.map(([topic,re])=>[topic,3*kinds(re,title)+kinds(re,about)]).reduce((a,b)=>b[1]>a[1]?b:a)
+  return best[1]?best[0]:''
+}
+
 export function look(html,url){
   const attr=(tag,name)=>{
     const m=tag.match(new RegExp('\\s'+name+'\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))','i'))
@@ -28,8 +53,21 @@ export function look(html,url){
   const parts=[meta['og:title'],title,meta['og:site_name'],meta['application-name']].filter(Boolean)
     .flatMap(s=>s.split(/\s+[-–—|·•]\s+|\s*[|·•—]\s*|:\s+/)).map(s=>s.trim()).filter(s=>plain(s))
   // "Daily Map Puzzle | Eradle" on eradle.com is Eradle: the part that also stands in the address is the name.
-  const found=labels.flatMap(l=>parts.filter(p=>plain(p)===l))[0]
+  let found=labels.flatMap(l=>parts.filter(p=>plain(p)===l))[0]
     ||labels.flatMap(l=>parts.filter(p=>plain(p).length>3&&l.startsWith(plain(p))))[0]||parts[0]||host
+  // "Chess.com Günlük Bulmaca" on chess.com is Chess: a card has room for a name, not for a headline.
+  // Without the site's name in it, the last word of the address or the site itself gives the name.
+  const long=found, hosts=host.split('.').slice(0,-1), wide=n=>[...n].length>16
+  if(wide(found)||plain(found).startsWith(plain(host))){
+    const brand=hosts.map(plain).find(l=>l.length>2&&plain(found).startsWith(l))
+    const end=brand?[...found].findIndex((_,n,all)=>plain(all.slice(0,n+1).join(''))===brand):-1
+    if(end>=0)found=[...found].slice(0,end+1).join('')
+    else{
+      const own=url.pathname.split('/').filter(p=>/^[a-z][a-z-]{2,15}$/.test(p)&&!/^(?:games?|play|daily|today|index|home|oyun\p{L}*|gunluk|puzzles?|app|web|www|[a-z]{2}-[a-z]{2})$/u.test(p)).pop()
+      const short=parts.filter(p=>!wide(p)&&hosts.some(l=>plain(p).includes(plain(l)))||own&&plain(p)===plain(own))[0]
+      found=short||(own||hosts[0]||host).split('-').map(w=>w&&w[0].toUpperCase()+w.slice(1)).join(' ')
+    }
+  }
   const name=found===found.toLowerCase()&&!found.includes('.')?found[0].toLocaleUpperCase(lang==='tr'?'tr-TR':'en-US')+found.slice(1):found
   const words=[title,meta['og:title'],meta.description,meta['og:description'],meta['og:site_name'],meta.keywords,(url.hostname+url.pathname).replace(/[.\/_-]/g,' ')].filter(Boolean).join(' \n ')
   const hits=(re,s)=>new Set((s.match(re)||[]).map(w=>w.toLowerCase())).size
@@ -41,7 +79,7 @@ export function look(html,url){
   }
   if(elsewhere.test(host)||/^(?:article|video|profile|music|book|product)/i.test(meta['og:type']||''))game=false
   const starts=[...parts,...labels].map(plain)
-  return {game,lang:/^[a-z]{2}$/.test(lang)?lang:'',name:[...name].slice(0,40).join('').trim(),
+  return {game,topic:topicOf([title,meta['og:title'],url.hostname.replace(/[.-]/g,' ')].filter(Boolean).join(' \n '),[meta.description,meta['og:description'],meta.keywords].filter(Boolean).join(' \n ')),lang:/^[a-z]{2}$/.test(lang)?lang:'',name:[...name].slice(0,40).join('').trim(),long:[...long].slice(0,40).join('').trim(),
     // A name given by a person must be the one the page or its address uses. "Wordle" is not "Worldle".
     fits:given=>{const g=plain(given);return g.length>1&&(starts.some(s=>s.startsWith(g)||s.length>3&&g.startsWith(s))||plain(host).includes(g))}}
 }

@@ -19,7 +19,7 @@ function setGames(list=[]){
     if(!/^https?:\/\//.test(g.url))continue
     let lang=''
     try{if(g.lang)lang=new Intl.DisplayNames('tr',{type:'language'}).of(g.lang)}catch{}
-    games.push(Object.assign([g.title,g.url,lang],{id:g.id,lower:g.lower,by:g.by,mine:g.mine,site:new URL(g.url).hostname.replace(/^www\./,'')}))
+    games.push(Object.assign([g.title,g.url,lang],{id:g.id,lower:g.lower,topic:g.topic,rule:g.rule,by:g.by,mine:g.mine,site:new URL(g.url).hostname.replace(/^www\./,'')}))
   }
 }
 const units=['','','m','m','puan','blok']
@@ -506,7 +506,7 @@ function drawStats(){
   add($('boards'),'p','','Lider, en çok gün birinci olandır. Oyunlarda eşitlik olursa ortalamaya bakılır. Bilinemeyen Wordle 7 deneme sayılır. Bugün skorunu girmediğin oyun, sen girene kadar hesaba katılmaz.')
 }
 
-// Drawings for added games, by the site they live on. Any other game gets a tile with its first letter.
+// Drawings for added games, by the site they live on. Any other game gets the one of its topic.
 const drawings={
   'worldle.teuteuf.fr':'<circle cx="75" cy="66" r="42" fill="#6db9ee"/><path fill="#6fc35a" d="M41 50q8-15 25-20 9 4 4 12t-9 9q2 9-6 11-8-3-14-12Zm39 0q14-9 30-2 9 11 6 24-8 14-17 24-9-5-8-17-15-5-11-29Zm-33 26q12-2 18 8-1 11-7 16-10-8-11-24Z"/>',
   'travle.earth':'<path d="M38 92q4-26 30-24t24-14q-2-18 20-20" stroke-dasharray="1 9" stroke-width="5"/><circle cx="36" cy="96" r="10" fill="#6be3a4"/><circle cx="70" cy="68" r="7" fill="#fffdf4"/><path fill="#ff865d" d="M112 62q-19-20-19-33a19 19 0 0 1 38 0q0 13-19 33Z"/><circle cx="112" cy="29" r="7" fill="#fffdf4"/>',
@@ -514,16 +514,42 @@ const drawings={
   'vexle.org':'<path d="M42 22v90" stroke-width="5"/><path fill="#ff7b6b" d="M42 27q20-11 38 0t38 0v19q-20 11-38 0t-38 0Z"/><path fill="#fffdf4" d="M42 46q20-11 38 0t38 0v18q-20 11-38 0t-38 0Z"/><path fill="#55b9ef" d="M42 64q20-11 38 0t38 0v18q-20 11-38 0t-38 0Z"/>',
   'angle.wtf':'<path fill="#ffce51" d="M36 98h48q0-23-15-37Z"/><path d="M122 98H36l56-66" stroke-width="5"/><path d="M84 98q0-23-15-37"/><circle cx="36" cy="98" r="7" fill="#ff7b6b"/>',
   'timeguessr.com':'<g transform="rotate(-7 66 62)"><rect x="24" y="28" width="76" height="72" rx="6" fill="#fffdf4"/><path fill="#8fd0f5" d="M32 36h60v42H32Z"/><path fill="#6fc35a" d="m32 78 18-24 14 15 9-9 19 18Z"/><circle cx="78" cy="47" r="5" fill="#ffce51"/></g><circle cx="104" cy="82" r="25" fill="#ffce51"/><path d="M104 67v15l11 7"/>',
+  'chess.com':'<g transform="rotate(-7 75 66)"><rect x="29" y="24" width="86" height="86" rx="13" fill="#8bc34a"/><path stroke="none" fill="#fffdf4" d="M72 26h30q11 0 11 11v30H72ZM31 67h41v41H42q-11 0-11-11Z"/><rect x="29" y="24" width="86" height="86" rx="13"/></g><path fill="#ffce51" d="M50 98q1-17 18-29-7 0-12 5-6 6-12 2l-5-6q-3-5 3-10l12-12q2-10 11-14l1-13 11 10q32 4 32 41 0 15-5 26Z"/><path d="M84 43q13 8 13 27" stroke-width="3"/><circle cx="67" cy="49" r="3.4" fill="#242322" stroke="none"/><rect x="41" y="98" width="72" height="14" rx="6" fill="#ff865d"/>',
   'eradle.com':'<path fill="#f6d79b" d="m28 38 31-10 32 10 31-10v66l-31 10-32-10-31 10Z"/><path d="M59 28v66m32-56v66" stroke-width="2.4"/><path d="M38 78q12-20 27-12t18-14" stroke="#c0563f" stroke-dasharray="6 6"/><path d="m92 47 12 12m0-12L92 59" stroke="#c0563f" stroke-width="5"/>'
 }
-function letterArt(name){
-  const letter=[...name.toLocaleUpperCase('tr-TR')].find(c=>/[\p{L}\p{N}]/u.test(c))||'?'
-  return '<g transform="translate(43 30) rotate(-8 32 32)"><rect y="5" width="66" height="66" rx="13" fill="#242322"/><rect width="66" height="66" rx="13" fill="#fffdf4"/><text x="33" y="49" font-size="45" text-anchor="middle" stroke="none" fill="#242322">'+letter+'</text></g><circle cx="114" cy="88" r="13" fill="#ff865d"/><path fill="#fffdf4" stroke-width="2.4" d="m110 81 11 7-11 7Z"/>'
+// The server reads from a game's page what it is about. These are the topics it knows, see topics in inspect.js.
+const topicArt={
+  chess:drawings['chess.com'],
+  map:drawings['worldle.teuteuf.fr'],
+  flag:drawings['vexle.org'],
+  music:'<path d="M58 90V36l54-12v54" stroke-width="5.5"/><path fill="#ff7b6b" d="M58 36l54-12v16L58 52Z"/><ellipse cx="46" cy="92" rx="15" ry="12" fill="#55b9ef"/><ellipse cx="100" cy="80" rx="15" ry="12" fill="#ffce51"/>',
+  film:'<g transform="rotate(-6 75 70)"><rect x="29" y="52" width="92" height="56" rx="8" fill="#fffdf4"/><path fill="#242322" d="M29 52h92v14H29Z"/><path fill="#ffce51" d="m27 45 88-24 5 15-88 24Z"/><path d="m46 40 11 13m13-20 11 13m13-20 11 13" stroke-width="5"/><path fill="#ff7b6b" d="m66 76 22 11-22 12Z"/></g>',
+  number:'<g transform="rotate(-6 75 66)"><rect x="33" y="24" width="84" height="84" rx="12" fill="#fffdf4"/><path stroke="none" fill="#55b9ef" d="M75 26h28q12 0 12 12v28H75Z"/><path stroke="none" fill="#ffce51" d="M35 66h40v40H47q-12 0-12-12Z"/><path d="M75 24v84M33 66h84"/><rect x="33" y="24" width="84" height="84" rx="12"/><g stroke-width="4.5"><path d="M54 37v17m-8-8h17m24 0h17M47 80l14 14m0-14L47 94m40-10h17m-17 8h17"/></g></g>',
+  word:'<g transform="translate(26 50) rotate(-10 24 24)"><rect width="46" height="46" rx="9" fill="#6be3a4"/><path d="m13 35 10-24 10 24m-16-8h12" stroke-width="4.5"/></g><g transform="translate(77 45) rotate(9 24 24)"><rect width="46" height="46" rx="9" fill="#ffce51"/><path d="M16 11v24h9q8 0 8-7t-8-6h-9m0-11h7q7 0 7 6t-7 5" stroke-width="4.5"/></g><path d="M34 112h82" stroke-width="4" stroke-dasharray="16 9"/>',
+  animal:'<ellipse cx="75" cy="84" rx="27" ry="23" fill="#ff9d6b"/><ellipse cx="41" cy="63" rx="10" ry="14" fill="#ff9d6b" transform="rotate(-24 41 63)"/><ellipse cx="62" cy="41" rx="10.5" ry="15" fill="#ff9d6b" transform="rotate(-8 62 41)"/><ellipse cx="89" cy="41" rx="10.5" ry="15" fill="#ff9d6b" transform="rotate(8 89 41)"/><ellipse cx="110" cy="63" rx="10" ry="14" fill="#ff9d6b" transform="rotate(24 110 63)"/><path d="M62 78q4-9 13-9" stroke="#fffdf4" stroke-width="4.5"/>',
+  food:'<path fill="#ffce51" d="M33 40q42-28 84 0L78 112q-3 5-6 0Z"/><path fill="#d98a4a" d="M29 45q-4-10 6-15 40-21 80 0 10 5 6 15-7 6-13 0-33-17-66 0-6 6-13 0Z"/><circle cx="63" cy="60" r="8" fill="#ff7b6b"/><circle cx="88" cy="58" r="7" fill="#ff7b6b"/><circle cx="76" cy="83" r="7" fill="#ff7b6b"/>',
+  picture:'<g transform="rotate(-6 75 66)"><rect x="27" y="29" width="96" height="76" rx="8" fill="#fffdf4"/><path fill="#8fd0f5" d="M37 39h76v56H37Z"/><path fill="#6fc35a" d="m37 95 25-32 19 21 13-13 19 24Z"/><circle cx="93" cy="54" r="7" fill="#ffce51"/></g>',
+  sport:'<circle cx="75" cy="66" r="42" fill="#fffdf4"/><path fill="#55b9ef" d="m75 47 19 14-7 22H63l-7-22Z"/><path d="M75 47V25m19 36 21-8M87 83l13 17M63 83l-13 17m6-39-21-8" /><path d="M60 27l15 7 15-7m27 42-9-10m-6 40-16-1m-22 0-16 1M33 69l9-10"/>',
+  game:'<path fill="#a48bf0" d="M47 42h56q21 0 26 30 5 32-10 33-9 0-20-19H51q-11 19-20 19-15-1-10-33 5-30 26-30Z"/><path d="M50 55v18m-9-9h18" stroke-width="5"/><circle cx="95" cy="57" r="5" fill="#ffce51"/><circle cx="107" cy="69" r="5" fill="#ff7b6b"/><path d="M75 42V31q0-7 9-7h8"/>',
+  price:'<path fill="#6be3a4" d="m31 63 40-38h36q9 0 9 9v36l-40 38q-6 5-12 0L31 76q-6-6 0-13Z"/><circle cx="98" cy="43" r="7" fill="#fffdf4"/><path d="M83 61q-5-6-12-3-7 5 0 10l6 4q7 5 0 10-8 4-12-3m4-27 13 36" stroke-width="4"/>',
+  time:'<circle cx="75" cy="70" r="38" fill="#fffdf4"/><path d="M75 48v23l15 9" stroke-width="5"/><path fill="#ff7b6b" d="M36 51q-12-15 3-24 14-6 19 10Zm78 0q12-15-3-24-14-6-19 10Z"/><path d="m48 99-8 11m62-11 8 11" stroke-width="5"/>',
+  people:'<circle cx="75" cy="48" r="22" fill="#ffd9b0"/><path fill="#55b9ef" d="M34 110q0-34 41-34t41 34Z"/><path fill="#8a5a3c" d="M52 48q-2-27 23-27t23 27q-8-12-20-13-12 11-26 13Z"/><path d="M68 53v1m14-1v1" stroke-width="5"/><path d="M69 61q6 5 12 0"/>',
+  color:'<path fill="#fffdf4" d="M75 24q45 0 46 38 0 23-24 21-14-2-13 10 2 15-11 15-43-3-44-42 2-40 46-42Z"/><circle cx="54" cy="55" r="8" fill="#ff7b6b"/><circle cx="76" cy="43" r="8" fill="#ffce51"/><circle cx="99" cy="55" r="8" fill="#6be3a4"/><circle cx="51" cy="80" r="8" fill="#55b9ef"/>'
 }
+// A game whose page does not tell gets one of these. The numbers of new games follow each other, so neighbours differ.
+const anyArt=[
+  '<path fill="#6be3a4" d="M35 46h24q-7-20 10-21 17 1 10 21h28v24q20-7 21 10-1 17-21 10v19H35V88q19 6 19-9-1-14-19-8Z"/>',
+  '<g transform="rotate(-9 60 72)"><rect x="29" y="46" width="56" height="56" rx="12" fill="#fffdf4"/><g fill="#242322" stroke="none"><circle cx="43" cy="60" r="5"/><circle cx="71" cy="60" r="5"/><circle cx="57" cy="74" r="5"/><circle cx="43" cy="88" r="5"/><circle cx="71" cy="88" r="5"/></g></g><g transform="rotate(14 101 47)"><rect x="80" y="26" width="42" height="42" rx="10" fill="#ff7b6b"/><g fill="#fffdf4" stroke="none"><circle cx="92" cy="38" r="4.5"/><circle cx="110" cy="56" r="4.5"/></g></g>',
+  '<path fill="#ffce51" d="M61 88q0-9-9-17-10-10-9-23 3-27 32-27t32 27q1 13-9 23-9 8-9 17Z"/><path fill="#fffdf4" d="M61 88h28v10q0 13-14 13T61 98Z"/><path d="M61 98h28M66 60l9 8 9-8M75 68v20"/>',
+  '<path fill="#ffce51" d="M49 27h52v28q0 25-26 27-26-2-26-27Z"/><path d="M49 35H31q0 25 21 27m49-27h18q0 25-21 27M75 82v15"/><path fill="#ff865d" d="M52 97h46v13H52Z"/><path d="m75 37 4 9 10 1-8 7 3 9-9-5-9 5 3-9-8-7 10-1Z" fill="#fffdf4" stroke-width="2.6"/>',
+  '<circle cx="66" cy="58" r="32" fill="#8fd0f5"/><path d="M57 50q2-9 11-8 9 2 7 11-2 5-8 8v4m0 9v1" stroke-width="5"/><path d="m90 82 26 26" stroke-width="11"/><path d="m92 84 23 23" stroke="#ff865d" stroke-width="5"/>',
+  '<path fill="#ff8b84" d="M67 57 42 24l62 6 14 24-41 14Z"/><path fill="#55b9ef" d="M33 65q0-7 7-7h70q8 0 8 7v35q0 8-8 8H41q-8 0-8-8Z"/><path fill="#fffdf4" stroke-width="2.8" d="m75 69 4 9 10 1-8 7 3 9-9-5-9 5 3-9-8-7 10-1Z"/>'
+]
+const artOf=g=>drawings[g.site]||topicArt[g.topic]||anyArt[g.id%anyArt.length]
 function art(i){
   const stars='<path d="M23 22v18m-9-9h18M131 87v14m-7-7h14" stroke-width="3"/><circle cx="116" cy="16" r="3" fill="#222"/>'
   const tile=(x,y,r,c,l)=>`<g transform="translate(${x} ${y}) rotate(${r} 28 28)"><rect y="4" width="56" height="56" rx="10" fill="#242322"/><rect width="56" height="56" rx="10" fill="${c}"/><text x="28" y="41" font-size="37" text-anchor="middle" stroke="none" fill="#242322">${l}</text></g>`
-  return `<svg aria-hidden="true" viewBox="0 0 150 125" fill="none" stroke="#242322" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">${stars}${i>=builtin?drawings[games[i].site]||letterArt(games[i][0]):i<2?tile(29,47,-13,'#fffdf4',i?'W':'T')+tile(72,26,12,i?'#ffb541':'#6be3a4',i?'E':'Ş'):i===4?
+  return `<svg aria-hidden="true" viewBox="0 0 150 125" fill="none" stroke="#242322" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">${stars}${i>=builtin?artOf(games[i]):i<2?tile(29,47,-13,'#fffdf4',i?'W':'T')+tile(72,26,12,i?'#ffb541':'#6be3a4',i?'E':'Ş'):i===4?
   '<path fill="#fffdf4" d="M22 104V36h24v68Z"/><path d="M22 53h10M22 70h14M22 87h10" stroke-width="3"/><path fill="#ff7b6b" d="M62 104V74h26v30Z"/><path fill="#ffce51" d="M98 104V52q0-14 14-14t14 14v52Z"/><path d="M12 104h124"/><path d="M75 62V44m-6 7 6-7 6 7" stroke-width="3.6"/>':i===5?
   '<g transform="rotate(-8 75 68)"><path fill="#8a5a3c" d="M36 42h74v66H36Z"/><path fill="#6fc35a" d="M36 42h74v21h-9v8H88v-8H75v11H62V63H49v8H36Z"/><path fill="#b98560" stroke="none" d="M47 82h11v11H47zm36 6h11v11H83z"/></g><path fill="#c98d4f" d="m64 92 44-52 9 8-44 52Z"/><path fill="#5fd6e0" d="M80 24q34-2 50 36l-10 5Q105 40 77 36Z"/>':i===2?
   '<g transform="rotate(-12 75 65)"><path d="M62 48V24h22v10H73v14M45 61 20 46v40l25-13" fill="#ff865d"/><rect x="33" y="41" width="100" height="55" rx="28" fill="#ffce51"/><circle cx="98" cy="68" r="21" fill="#fff"/><circle cx="98" cy="68" r="14" fill="#55b9ef"/><path d="m93 66 5-5" stroke="white"/><path d="M48 63h12m-12 9h12"/></g><circle cx="134" cy="31" r="6" fill="white"/>':
@@ -748,8 +774,15 @@ function drawIdeas(){
 }
 $('suggest').onclick=$('suggestHere').onclick=()=>suggestBox()
 function suggestBox(name=''){
-  openBox('Oyun öner','<form novalidate><p>Linkini verirsen oyun kontrol edilip hemen gruba eklenir. Sadece adını yazarsan öneri olarak bekler.</p><label>Oyunun linki<input id="ideaUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="none" maxlength="300" placeholder="https://…" autofocus></label><label>Oyunun adı (link varsa şart değil)<input id="ideaTitle" maxlength="40" autocomplete="off"></label><button class="dark">Gruba öner</button></form>')
+  openBox('Oyun öner','<form novalidate><p>Linkini ve örnek bir sonucunu verirsen oyun hemen gruba eklenir. Sadece adını yazarsan öneri olarak bekler.</p><label>Oyunun linki<input id="ideaUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="none" maxlength="300" placeholder="https://…" autofocus></label><label>Oyunun adı (link varsa şart değil)<input id="ideaTitle" maxlength="40" autocomplete="off"></label><div id="lesson" hidden>'+lessonHtml+'</div><button class="dark">Gruba öner</button></form>')
   $('ideaTitle').value=name
+  const lesson=bindLesson()
+  $('ideaUrl').oninput=()=>{
+    const raw=$('ideaUrl').value.trim()
+    $('lesson').hidden=!raw
+    // A whole share text with the link in it is the example already.
+    if(/\s/.test(raw)&&/\d/.test(raw.replace(/https?:\/\/\S+/g,''))&&!$('sample').value){$('sample').value=raw;$('sample').oninput()}
+  }
   const button=$('content').querySelector('form button.dark')
   $('content').querySelector('form').onsubmit=async e=>{
     e.preventDefault()
@@ -761,9 +794,11 @@ function suggestBox(name=''){
       if(!found||!URL.canParse(found)||!new URL(found).hostname.includes('.')){$('error').textContent=raw?'Oyunun linkini yapıştır. Örneğin https://minellion.io':'Oyunun linkini veya adını yaz.';return}
       if(new URL(found).origin===location.origin){$('error').textContent='Bu Mağdurs’un kendi linki. Oyunun linkini yapıştır.';return}
     }
+    const learned=found?lesson():{}
+    if(!learned)return
     button.disabled=true
     button.textContent=found?'Linke bakılıyor…':'Kaydediliyor…'
-    if(await sync({action:'suggest',url:found,title})){
+    if(await sync({action:'suggest',url:found,title,...learned})){
       $('modal').close()
       if(!outcome?.added)notice(outcome?.note||'Öneri kaydedildi.',...page==='ideas'?[]:['Önerileri gör',()=>goPage('ideas')])
       else notice(outcome.added+' oyunlara eklendi 🎉',...page==='play'?[]:['Oyunlara git',()=>goPage('play')])
@@ -892,6 +927,99 @@ function profile(after){
 }
 $('profile').onclick=()=>profile()
 
+// Learning from an example. A rule says where the result stood: the words next to it, its line and its place in that line.
+// It never holds the example itself, because that would tell the others somebody's result.
+const readAny=text=>cleanScore(builtin,cleanScore(builtin,text)||anyScore(text))
+const pictures=line=>line.replace(/[\uFE0F\u20E3\s]/g,'').match(/\p{Extended_Pictographic}/gu)||[]
+const pictureRows=text=>text.split('\n').filter(line=>pictures(line).length&&!/[\p{L}\d]/u.test(line))
+// "💚💚💚💚🖤 Awesome!": every line's first row of emoji, also when words follow it.
+const pictureRuns=text=>text.replace(/[\uFE0F\u20E3]/g,'').split('\n').map(line=>line.match(/(?:\p{Extended_Pictographic}\s?){2,}/u)).filter(Boolean).map(m=>pictures(m[0]))
+function numbersIn(text){
+  const word=(side,last)=>{const w=side.toLowerCase().replace(/[\d\p{Extended_Pictographic}\uFE0F]+/gu,' ').trim().split(/\s+/);return (last?w.at(-1):w[0]).slice(0,20)}
+  return text.normalize('NFC').replace(/https?:\/\/\S+/g,' ').split('\n').flatMap((line,l)=>
+    [...line.matchAll(/\d{1,2}(?::\d\d){1,2}(?!\d)|(?:(?<!\p{L})X|\d(?:[\d.,]*\d)?)\s*\/\s*\d(?:[\d.,]*\d)?|\d(?:[\d.,]*\d)?\s*%?/giu)].map((m,n)=>{
+      const t=m[0].trim(), k=t.includes(':')?'clock':t.includes('/')?'ratio':t.endsWith('%')?'percent':'num'
+      return {k,l,n,v:cleanScore(builtin,k==='percent'?t.slice(0,-1).trim()+'/100':t).replace('+',''),b:word(line.slice(0,m.index),true),a:word(line.slice(m.index+m[0].length))}
+    }))
+}
+function byRule(rule,text){
+  if(rule.k==='count'&&rule.n!==undefined){
+    const run=pictureRuns(text)[rule.n]
+    return run?run.filter(p=>p===rule.e).length+(rule.c?'/'+run.length:''):''
+  }
+  if(rule.k==='rows'||rule.k==='count'){
+    const rows=pictureRows(text), all=rows.flatMap(pictures)
+    if(!all.length)return ''
+    return (rule.k==='rows'?rows.length:all.filter(p=>p===rule.e).length)+(rule.c?'/'+all.length:rule.o?'/'+rule.o:'')
+  }
+  // "guess" and "guesses" are the same neighbour.
+  const near=(x,y)=>!x||!y?0:x===y||Math.min(x.length,y.length)>2&&(x.startsWith(y)||y.startsWith(x))?/\p{L}/u.test(x)?4:2:0
+  const least=/\p{L}/u.test((rule.b||'')+(rule.a||''))?4:3
+  const [best]=numbersIn(text).filter(t=>t.v&&t.k===rule.k).map(t=>[near(rule.b,t.b)+near(rule.a,t.a)+(t.l===rule.l?2:0)+(t.n===rule.n?1:0),t]).sort((x,y)=>y[0]-x[0])
+  if(!best||best[0]<least)return ''
+  return cleanScore(builtin,rule.c?best[1].v.split('/')[0]:best[1].v+(rule.o?'/'+rule.o:''))
+}
+// null: the usual reading is right. undefined: the result does not stand in this text.
+function learn(text,score){
+  const want=score.replace('+','')
+  if(readAny(text).replace('+','')===want)return null
+  const [first,outof]=want.split('/'), rules=[]
+  for(const {v,...at} of numbersIn(text)){
+    if(v===want)rules.push(at)
+    else if(outof&&v===first)rules.push({...at,o:Number(outof)})
+    else if(!outof&&v.split('/')[0]===first)rules.push({...at,c:1})
+  }
+  const all=pictureRows(text).flatMap(pictures), o=outof?Number(outof)===all.length?{c:1}:{o:Number(outof)}:{}
+  rules.push({k:'rows',...(outof?{o:Number(outof)}:{})})
+  // Hearts left out of five stand in one line, with or without the board below it.
+  const lines=pictureRuns(text).flatMap((run,n)=>[...new Set(run)].filter(e=>!outof||run.length===Number(outof)).map(e=>({k:'count',e,n,...(outof?{c:1}:{})})))
+  // An emoji found in one line only is the counter, the others belong to the board.
+  rules.push(...lines.filter(x=>outof||pictureRuns(text).filter(run=>run.includes(x.e)).length===1))
+  for(const e of [...new Set(all)].sort((x,y)=>/[✅🟩🟢✔⭐]/u.test(y)-/[✅🟩🟢✔⭐]/u.test(x)))rules.push({k:'count',e,...o})
+  if(!outof)rules.push(...lines)
+  return rules.find(rule=>byRule(rule,text)===want)
+}
+// The example is asked for a new game and, in its settings, for one that is read wrongly.
+const lessonHtml='<label>Örnek sonuç<textarea id="sample" rows="3" placeholder="Oyunun paylaş düğmesiyle kopyaladığın metin"></textarea></label><div id="learned" hidden><p id="learnedNote"></p><label>Bu metindeki sonuç<input id="answer" autocomplete="off" maxlength="20" placeholder="Örneğin 4/6 veya 1250"></label><label>Kim kazanır?<select id="wins"><option value="1">En az olan (deneme, hamle, süre)</option><option value="0">En çok olan (puan, doğru sayısı)</option></select></label></div>'
+function bindLesson(lower=null){
+  let chosen=lower!==null
+  if(chosen)$('wins').value=String(lower)
+  const typed=()=>readAny($('answer').value.trim())
+  const guess=()=>{const v=typed(), outof=Number(v.split('/')[1]||0);if(v&&!chosen)$('wins').value=v[0]==='+'||v[0]==='X'||outof&&outof<=12?'1':'0'}
+  $('wins').onchange=()=>chosen=true
+  $('answer').oninput=()=>{$('error').textContent='';guess()}
+  $('sample').oninput=()=>{
+    const text=$('sample').value.trim(), v=text&&readAny(text)
+    $('error').textContent=''
+    $('learned').hidden=!text
+    const clock=text.match(/(?<!\d)\d{1,2}(?::\d\d){1,2}(?!\d)/)?.[0]
+    $('answer').value=!v?'':clock&&cleanScore(builtin,clock)===v?clock:nice(builtin,v.replace('+',''))
+    $('learnedNote').textContent=v?'Sonucu böyle okudum. Yanlışsa düzelt, doğrusunu öğrenirim.':'Sonucu bulamadım. Sen yaz, yerini öğrenirim.'
+    if(v&&!chosen)$('wins').value=v[0]==='+'||v[0]==='X'||Number(v.split('/')[1]||99)<=12?'1':'0'
+  }
+  // The lesson, or nothing and a message.
+  return ()=>{
+    const text=$('sample').value.trim(), result=typed(), fail=(message,field)=>{$('error').textContent=message;$(field).focus()}
+    if(!text)return fail('Oyundan örnek bir sonuç yapıştır. Oyun metin vermiyorsa sonucunu yaz, örneğin 4/6.','sample')
+    if(!result)return fail('Bu metindeki sonucu yaz. Örneğin 4/6 veya 1250.','answer')
+    const rule=learn(text.slice(0,4096),result)
+    if(rule===undefined)return fail('Yazdığın sonuç bu metinde geçmiyor. Metindeki gibi yaz.','answer')
+    return {result,rule,lower:Number($('wins').value)}
+  }
+}
+function teachBox(i){
+  openBox(games[i][0]+' sonucunu öğret','<form novalidate><p>Oyunun paylaşım metnini yapıştır ve sonucun hangisi olduğunu göster. Sonraki metinler aynı yerden okunur.</p>'+lessonHtml+'<button class="dark">Öğret</button></form>')
+  const lesson=bindLesson(games[i].lower), id=games[i].id
+  $('content').querySelector('form').onsubmit=async e=>{
+    e.preventDefault()
+    const learned=lesson(), text=$('sample').value.trim()
+    if(!learned||!await sync({action:'tune',game:id,rule:learned.rule,lower:learned.lower}))return
+    const at=games.findIndex(g=>g.id===id)
+    if(at>=0&&me&&!me.scores[at])edit(at,cleanScore(at,parse(at,text)),gridIn(at,text,learned.result))
+    else $('modal').close()
+    notice('Öğrendim, sonuçlar artık böyle okunacak.')
+  }
+}
 // Reads the result out of any game's share text: "#Worldle #1234 (26.12.2026) 3/6 (100%)", "TimeGuessr #900 — 38,123/50,000",
 // "Score: 134.6 | Rank: 1,234/5,678", "#travle #741 +2 (1 hint)", "in 45 guesses", "0:45". A leading + means the smallest wins.
 function anyScore(value){
@@ -920,7 +1048,7 @@ function anyScore(value){
 function parse(i,value){
   if(value.includes('Mağdurs •'))return ''
   if(otherVexle(i,value))return ''
-  if(i>=builtin)return cleanScore(i,value)||anyScore(value)
+  if(i>=builtin)return cleanScore(i,value)||(games[i].rule?byRule(games[i].rule,value):anyScore(value))
   if(i>3){
     if(extraPuzzle(value))return ''
     const hits=[...value.matchAll(i===4?/(?:^|\s)(\d{1,3})\s*\/\s*500(?!\d)/g:/(?:^|\s)(\d{1,3})\s*(?:blocks?|blok)\b/ig)]
@@ -954,12 +1082,13 @@ function parse(i,value){
   return depth?depth[0].trim():/^\d+(?:[.,]\d+)*(?:\s*(?:puan|points?))?$/i.test(value.trim())?value.trim():''
 }
 // Who wins and removing the game, for whoever added it and the group's owner.
-const settingsHtml=i=>i>=builtin&&(games[i].mine||admin)?'<details><summary>Oyun ayarları</summary><label>Kim kazanır?<select id="lower"><option value="" hidden>İlk sonuçla belli olur</option><option value="1">En az olan (deneme, hamle, süre)</option><option value="0">En çok olan (puan)</option></select></label><button type="button" id="drop">Oyunu gruptan çıkar</button></details>':''
+const settingsHtml=i=>i>=builtin&&(games[i].mine||admin)?'<details><summary>Oyun ayarları</summary><label>Kim kazanır?<select id="lower"><option value="" hidden>İlk sonuçla belli olur</option><option value="1">En az olan (deneme, hamle, süre)</option><option value="0">En çok olan (puan)</option></select></label><button type="button" id="teach">Sonucu yanlış okuyor, örnekle öğret</button><button type="button" id="drop">Oyunu gruptan çıkar</button></details>':''
 function bindSettings(i){
   if(!$('lower'))return
   const id=games[i].id
   $('lower').value=games[i].lower===null?'':String(games[i].lower)
   $('lower').onchange=async()=>{if(await sync({action:'tune',game:id,lower:Number($('lower').value)}))notice('Kaydedildi.')}
+  $('teach').onclick=()=>teachBox(i)
   $('drop').onclick=async()=>{
     if(confirm('Oyun bu gruptan çıkarılsın mı? Aynı linkle geri eklersen sonuçları da geri gelir.')&&await sync({action:'drop',game:id})){$('modal').close();notice('Oyun gruptan çıkarıldı.')}
   }
@@ -1019,7 +1148,7 @@ function edit(i,pending='',rows=''){
     }
     $('score').value=cleanScore(i,parse(i,text))
     keep(text)
-    $('error').textContent=$('score').value?'':unread(text)
+    $('error').textContent=$('score').value?'':unread(text)+(custom&&text.trim()&&$('teach')&&!otherVexle(i,text)?' Aşağıdaki oyun ayarlarından örnekle de öğretebilirsin.':'')
     // Without a result the keyboard goes away, so the message and the buttons are in sight.
     if(!$('score').value)$('paste').blur()
   }

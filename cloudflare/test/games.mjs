@@ -10,14 +10,15 @@ const game=(title,about='A daily puzzle game. Guess it in six tries.')=>`<!docty
 const pages={
  'worldle.example.com/':game('Worldle - Guess the Country'),'travle.earth/':game('travle'),'www.geogridgame.com/':game('GeoGrid - Test Your Geography'),
  'timeguessr.example.com/':game('TimeGuessr'),'eradle.example.com/daily/':game('Daily Map Puzzle | Eradle'),'angle.example.com/':game('Angle','Guess the angle in 4 tries or less!'),
+ 'www.satranc.example.com/daily':game('Satranc.example.com Günlük Bulmaca'),'www.satranc.example.com/hizli':game('Satranc.example.com Hızlı Bulmaca'),
  'gazete.example.com/':'<html lang="tr"><title>Gazete - Haberler</title><meta name="description" content="Son dakika haberleri"></html>',
- 'kotu.example.com/':game('&lt;img src=x onerror=alert(1)&gt; - Oyun'),'www.youtube.com/watch':game('Best games'),
+ 'kotu.example.com/':game('&lt;img src=x&gt; - Oyun'),'www.youtube.com/watch':game('Best games'),
  ...Object.fromEntries(Array.from({length:32},(_,i)=>['oyun'+i+'.example.com/',game('Oyun'+i)]))
 }
 const site=createServer((q,s)=>{const p=pages[q.url.slice(1)];s.writeHead(p?200:404,{'Content-Type':'text/html; charset=utf-8'});s.end(p||'yok')}).listen(8899,'127.0.0.1')
 const room=id(),room2=id(),a=id(),b=id(),c=id(),z=id()
 async function post(token,action,p={},expected=200){
- const res=await fetch(base+'/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room,token,action,day,...p})})
+ const res=await fetch(base+'/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room,token,action,day,...(action==='suggest'&&p.url?{result:'3/6'}:{}),...p})})
  const r=await res.json();assert.equal(res.status,expected,JSON.stringify([action,p,res.status,r]));return r
 }
 const browser=await chromium.launch(), errors=[]
@@ -29,7 +30,7 @@ try{
  const old=(await post(a,'read')).version
  let r=await post(b,'suggest',{url:'https://worldle.example.com/?utm_source=x'})
  assert.deepEqual(r.outcome,{added:'Worldle'});assert.equal(r.suggestions.length,0)
- const {id:worldle,...rest}=r.games[0];assert.deepEqual(rest,{title:'Worldle',url:'https://worldle.example.com/?utm_source=x',lang:'en',lower:null,by:'Bora',mine:true})
+ const {id:worldle,...rest}=r.games[0];assert.deepEqual(rest,{title:'Worldle',url:'https://worldle.example.com/?utm_source=x',lang:'en',topic:'map',lower:null,rule:null,by:'Bora',mine:true})
  assert(worldle>=100);assert.notEqual((await post(a,'read',{wait:old})).version,old)
  for(const p of [{url:'https://www.worldle.example.com/'},{url:'https://worldle.example.com/',title:'Başka'},{url:'https://krillion.io/'},{url:'https://www.nytimes.com/games/wordle/index.html'},{title:'worldle'},{title:'MINELLION'}])
   assert.match(await post(a,'suggest',p,409),/zaten ekli/)
@@ -70,8 +71,10 @@ try{
  // A new group brings the day's results along.
  const room3=id();await post(a,'create',{room:room3,title:'Üç'});r=await post(a,'suggest',{room:room3,url:'https://travle.earth/'});assert.equal(r.players[0].extra[travle].score,'2')
  for(const u of ['timeguessr.example.com/','eradle.example.com/daily/','angle.example.com/','www.geogridgame.com/'])await post(c,'suggest',{url:'https://'+u})
- r=await post(c,'suggest',{url:'https://kotu.example.com/'});assert.equal(r.outcome.added,'<img src=x onerror=alert(1)>')
+ r=await post(c,'suggest',{url:'https://kotu.example.com/'});assert.equal(r.outcome.added,'<img src=x>')
  for(let i=0;i<24;i++)await post(a,'suggest',{room:room3,url:'https://oyun'+i+'.example.com/'})
+ // A headline is cut to the site's name. The site's second game keeps the whole of it.
+ for(const [path,name] of [['daily','Satranc'],['hizli','Satranc.example.com Hızlı Bulmaca']])assert.deepEqual((await post(a,'suggest',{room:room3,url:'https://www.satranc.example.com/'+path})).outcome,{added:name})
  console.log('OK results, lock, direction, statistics, rights, removal, other groups')
 
  const open=async(o,token,name)=>{
@@ -82,6 +85,8 @@ try{
   await p.goto(base);await p.waitForSelector('#tabs:visible');await p.waitForSelector('article:nth-child(7)');return p
  }
  const p=await open(devices['iPhone 13'],a,'Ada'), shot=(p,n,o={fullPage:true})=>process.env.SHOTS&&p.screenshot({path:process.env.SHOTS+'/'+n+'.png',...o})
+ // Every topic has its own drawing, a page that does not tell gets one of the general ones. Never an empty or a plain letter tile.
+ assert.deepEqual(await p.evaluate(()=>{const of=(topic,id=1)=>artOf({site:'x.example.com',topic,id}),kinds=Object.keys(topicArt).map(t=>of(t)),rest=[0,1,2,3,4,5,6].map(n=>of('',100+n));return [new Set(kinds).size===kinds.length,new Set(rest).size,[...kinds,...rest].every(x=>x.length>100&&!x.includes('<text'))]}),[true,6,true])
  assert.equal(await p.locator('article').count(),13);assert.equal(await p.locator('article>svg').count(),13)
  const cards=async p=>{
   // One size and one place for everything, for every game.
@@ -130,7 +135,7 @@ try{
  if(process.env.SHOTS){await p.click('#tabPlay');await p.waitForTimeout(200);await shot(p,'42-oyunlar')}
  // The section on the page.
  await p.click('#tabPlay');await p.click('#suggestHere');await p.fill('#ideaTitle','Öteki Oyun');await p.click('form button.dark');await p.click('#toast button:text-is("Önerileri gör")');await p.locator('.idea:has-text("Öteki")').waitFor()
- const suggest=async(url,title='')=>{await p.click('#suggest');await p.fill('#ideaUrl',url);await p.fill('#ideaTitle',title);await p.click('form button.dark')}
+ const suggest=async(url,title='')=>{await p.click('#suggest');await p.fill('#ideaUrl',url);await p.fill('#ideaTitle',title);if(url)await p.fill('#sample','Skor 4/6');await p.click('form button.dark')}
  await suggest('');await p.waitForSelector('#error:has-text("linkini veya adını")');await p.click('#close')
  await suggest('','Hayalimdeki Oyun');await p.locator('.idea:has-text("Hayalimdeki")').waitFor()
  await p.locator('.idea:has-text("Hayalimdeki") button:text-is("Link ekle")').click();assert.equal(await p.inputValue('#ideaTitle'),'Hayalimdeki Oyun');await p.click('#close')

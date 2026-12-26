@@ -1,4 +1,4 @@
-import {inspect} from './inspect.js'
+import {inspect,topicOf} from './inspect.js'
 const hex = a => [...new Uint8Array(a)].map(n=>n.toString(16).padStart(2,'0')).join('')
 const random = n => hex(crypto.getRandomValues(new Uint8Array(n)))
 const enc = new TextEncoder()
@@ -62,6 +62,14 @@ function rowsOf(grid){
   if(grid===undefined||grid==='')return null
   requireInput(typeof grid==='string'&&grid.length<=400&&/^(?:\p{Extended_Pictographic}{1,12}(?: \d{1,3}%?)?(?:\n(?!$)|$)){1,10}$/u.test(grid))
   return grid
+}
+// What a page learned from an example text: the words around the result, its place, or the emoji to count.
+function ruleOf(rule){
+  if(rule===undefined||rule===null)return null
+  requireInput(typeof rule==='object'&&['ratio','clock','percent','num','rows','count'].includes(rule.k))
+  const word=x=>{requireInput(x===undefined||typeof x==='string'&&x.length<=20&&!/\p{C}/u.test(x));return x||undefined}
+  const n=x=>{requireInput(x===undefined||Number.isInteger(x)&&x>=0&&x<=9999999);return x}
+  return JSON.stringify({k:rule.k,b:word(rule.b),a:word(rule.a),e:word(rule.e),l:n(rule.l),n:n(rule.n),o:n(rule.o),c:rule.c?1:undefined})
 }
 const written=(value,outof)=>(value<0?'X':String(value/100))+(outof?'/'+outof:'')
 // Where the six built-in games live.
@@ -306,7 +314,7 @@ async function processRequest(data,env,ip){
     if(action==='adopt'){
       // The owner overrules the check for a suggestion that is already on the list.
       requireInput(validId(data.id))
-      from=await q(`SELECT id,title,url,member FROM suggestions WHERE id=? AND room=? AND (${actor})=(${owner})`,data.id,room,...auth,room).first()
+      from=await q(`SELECT id,title,url,member,rule,lower FROM suggestions WHERE id=? AND room=? AND (${actor})=(${owner})`,data.id,room,...auth,room).first()
       if(!from?.url)return reply('Bu öneri eklenemedi. Sayfayı yenile.',409)
       raw=from
     }
@@ -316,6 +324,10 @@ async function processRequest(data,env,ip){
     if(url&&(home.some(h=>h.test(site))||await q('SELECT 1 FROM room_games r JOIN games g ON g.id=r.game WHERE r.room=? AND g.site=?',room,site).first())
       ||raw.title&&await known(given))return reply('Bu oyun zaten ekli.',409)
     let title=given, note=null, page=null
+    if(url&&!from&&data.result===undefined)return reply('Oyunun örnek bir sonucu da gerekli. Sayfayı kapatıp yeniden aç.',409)
+    if(url&&!from)resultOf(data.result)
+    const lower=from?from.lower:data.lower??null, rule=from?from.rule:url?ruleOf(data.rule):null
+    requireInput(lower===null||lower===0||lower===1)
     if(url){
       if(!from&&await q('SELECT 1 FROM suggestions WHERE room=? AND url=?',room,url.href).first())return reply('Bu oyun zaten önerilmiş.',409)
       const today=istanbulDay(), mark=await sign('look:'+today+':'+room+':'+me)
@@ -329,16 +341,19 @@ async function processRequest(data,env,ip){
         else if(raw.title&&!page.fits(given))note='Linkteki oyunun adı “'+page.name+'” görünüyor, otomatik eklenmedi.'
         else if(!raw.title){
           title=titleOf(page.name,url)
+          // A second game of the same site keeps its full name.
+          if(page.long!==page.name&&await known(title))title=titleOf(page.long,url)
           if(await known(title))return reply('Bu oyun zaten ekli.',409)
         }
       }
     }
     if(url&&!note){
       const [,made]=await env.DB.batch([
-        q(`INSERT INTO games(id,site,url,lang) SELECT COALESCE(MAX(id),99)+1,?,?,? FROM games WHERE true ON CONFLICT(site) DO NOTHING`,site,url.href,page?.lang||''),
-        q(`INSERT INTO room_games(room,game,member,title,lower) SELECT ?,id,?,?,? FROM games
+        q(`INSERT INTO games(id,site,url,lang,topic) SELECT COALESCE(MAX(id),99)+1,?,?,?,? FROM games WHERE true
+          ON CONFLICT(site) DO UPDATE SET topic=excluded.topic WHERE games.topic=''`,site,url.href,page?.lang||'',page?.topic||topicOf(title)),
+        q(`INSERT INTO room_games(room,game,member,title,lower,rule) SELECT ?,id,?,?,?,? FROM games
           WHERE site=? AND (SELECT COUNT(*) FROM room_games WHERE room=?)<30 ON CONFLICT(room,game) DO NOTHING RETURNING game`,
-          room,from?.member||me,title,smallest.test(site)?1:null,site,room),
+          room,from?.member||me,title,lower??(smallest.test(site)?1:null),rule,site,room),
         // The wish it fulfils leaves the list.
         q(`DELETE FROM suggestions WHERE room=? AND (id=? OR url=? OR url IS NULL AND lower(title)=lower(?))
           AND EXISTS (SELECT 1 FROM room_games r JOIN games g ON g.id=r.game WHERE r.room=? AND g.site=?)`,room,from?.id||'',url.href,title,room,site)
@@ -348,18 +363,18 @@ async function processRequest(data,env,ip){
     }else{
       if(!url&&(await q('SELECT title FROM suggestions WHERE room=?',room).all()).results.some(x=>x.title.toLocaleLowerCase('tr-TR')===title.toLocaleLowerCase('tr-TR')))
         return reply('Bu oyun zaten önerilmiş.',409)
-      const made=await q(`INSERT INTO suggestions(id,room,member,title,url,note) SELECT ?,?,?,?,?,?
+      const made=await q(`INSERT INTO suggestions(id,room,member,title,url,note,rule,lower) SELECT ?,?,?,?,?,?,?,?
         WHERE (SELECT COUNT(*) FROM suggestions WHERE room=?)<50 ON CONFLICT(room,url) DO NOTHING RETURNING id`,
-        random(16),room,me,title,url?.href||null,note,room).first()
+        random(16),room,me,title,url?.href||null,note,rule,lower,room).first()
       if(!made)return reply('Grupta en fazla 50 öneri olabilir. Önce eskilerden sil.',409)
       extra.outcome={note:note||''}
     }
   }else if(action==='tune'||action==='drop'){
     // Whoever added the game, or the group's owner. Dropped results stay stored and return with the game.
-    requireInput(added(data.game)&&(action==='drop'||data.lower===0||data.lower===1))
+    requireInput(added(data.game)&&(action==='drop'||data.lower===0||data.lower===1||data.lower===undefined&&data.rule!==undefined))
     const allowed=`room=? AND game=? AND (member=(${actor}) OR (${actor})=(${owner}))`, args=[room,data.game,...auth,...auth,room]
     const done=action==='drop'?await q(`DELETE FROM room_games WHERE ${allowed} RETURNING game`,...args).first()
-      :await q(`UPDATE room_games SET lower=? WHERE ${allowed} RETURNING game`,data.lower,...args).first()
+      :await q(`UPDATE room_games SET lower=COALESCE(?,lower),rule=CASE WHEN ? THEN ? ELSE rule END WHERE ${allowed} RETURNING game`,data.lower??null,data.rule===undefined?0:1,ruleOf(data.rule),...args).first()
     if(!done)return reply('Bunu yalnızca oyunu ekleyen veya grup yöneticisi yapabilir.',409)
   }else if(action==='unsuggest'){
     requireInput(validId(data.id))
@@ -388,7 +403,7 @@ async function processRequest(data,env,ip){
     ORDER BY me DESC,m.slug,s.game`,day,room,...auth),
     q(`SELECT s.id,s.title,s.url,s.note,m.name,s.member=(${actor}) AS mine FROM suggestions s
       JOIN members m ON m.room=s.room AND m.id=s.member WHERE s.room=? ORDER BY s.created DESC,s.rowid DESC`,...auth,room),
-    q(`SELECT r.game,r.title,r.lower,g.url,g.lang,m.name,r.member=(${actor}) AS mine FROM room_games r JOIN games g ON g.id=r.game
+    q(`SELECT r.game,r.title,r.lower,r.rule,g.url,g.lang,g.topic,m.name,r.member=(${actor}) AS mine FROM room_games r JOIN games g ON g.id=r.game
       JOIN members m ON m.room=r.room AND m.id=r.member WHERE r.room=? ORDER BY r.created,r.rowid`,...auth,room),
     // The removed value follows the same lock as the results.
     q(`SELECT v.game,m.name,o.name AS by,CASE WHEN v.member=a.id OR own.game IS NOT NULL THEN v.value END AS value,v.outof
@@ -413,7 +428,7 @@ async function processRequest(data,env,ip){
     players.get(row.id).grids[row.game]=row.grid||''
   }
   const {title,version,admin}=results[0]
-  return reply({title,version:ver(version),admin:!!admin,players:[...players.values()],games:own.map(g=>({id:g.game,title:g.title,url:g.url,lang:g.lang,lower:g.lower,by:g.name,mine:!!g.mine})),
+  return reply({title,version:ver(version),admin:!!admin,players:[...players.values()],games:own.map(g=>({id:g.game,title:g.title,url:g.url,lang:g.lang,topic:g.topic,lower:g.lower,rule:g.rule?JSON.parse(g.rule):null,by:g.name,mine:!!g.mine})),
     suggestions:ideas.map(s=>({id:s.id,title:s.title,url:s.url||'',note:s.note||'',by:s.name,mine:!!s.mine})),poll:true,since:firstDay(env),
     voids:removed.map(v=>({game:v.game,name:v.name,by:v.by,score:v.value===null?'':added(v.game)?written(v.value,v.outof):format(v.game,v.value)})),...extra})
 }
