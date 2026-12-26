@@ -180,3 +180,9 @@ article .leader:empty{display:none}
 @media(max-width:760px){#boards{grid-template-columns:1fr;gap:12px}}
 tbody td.locked,tbody td.waiting{font-size:13px;font-weight:600}
 tbody td.waiting{color:#85857c;font-weight:400}
+#ideas{margin:26px 0 30px}
+.idea{display:flex;align-items:center;gap:8px;padding:11px 13px;margin-top:8px;border:var(--line);border-radius:14px;background:#fff}
+.idea>div{flex:1;min-width:0}
+.idea strong{display:block;font-size:15px;letter-spacing:0;font-weight:700;margin:0;overflow-wrap:anywhere}
+.idea small{font-size:12px;font-weight:400;color:#64645d;overflow-wrap:anywhere}
+.idea a,.idea button{flex-shrink:0;font-size:13px;padding:9px 11px}

@@ -19,6 +19,8 @@ Her istekte room ve token birbirinden farklı, güvenli rastgele üretilmiş 16 
 | stats | Üyelerin oyun başına bu hafta (pazartesiden beri) ve genel birincilik, oynama ve ortalama değerleri. Bugün kendi skorunu girmediğin oyun hesaba katılmaz. |
 | rename | name. Grup içinde etkin ad tekildir. Adlar en çok 24 karakter. |
 | save | Skor, hesabın etkin olduğu bütün gruplara yazılır. Düzeltme ve silme de hepsine işler. Gruba katılınca o günün skorları da gelir. game tamsayısı ve score metni. 0 Wordle TR, 1 Wordle EN için 1/6…6/6 veya X/6. 2 Krillion ve 3 Nadidle için 0 m…7000 m. 4 Size It Up için 0 puan…500 puan. 5 Minellion için 0 blok…210 blok. Boş metin siler. İsteğe bağlı grid, oyunun paylaşım metnindeki emoji satırlarıdır. Wordle için deneme sayısı kadar 5 karelik satır, Krillion, Nadidle ve Minellion için 7 emoji, Size It Up için 5 karelik ve puanlı 5 satır (`🟥🟥🟥🟥⬜ 82`). Yalnız oyunun kendi emojileri kabul edilir. |
+| suggest | url ve isteğe bağlı title (en çok 40 karakter, boşsa site adı). Gruba oyun linki önerir. http veya https, en çok 300 karakter, grup başına 50 öneri. Aynı link ikinci kez eklenmez. |
+| unsuggest | id. Kendi önerini, yönetici ise herkesinkini siler. |
 | remove | Yönetici target alanındaki adlı üyeyi çıkarır. Açık davet kapanır. |
 | logout | Yönetici dışındaki üyenin erişimini iptal eder. signedOut true döner. |
 | rotate | Yalnız hesapsız eski üyeler için. Yeni rastgele nextToken ile eski anahtarı iptal eder. rotated true döner. |
@@ -26,7 +28,7 @@ Her istekte room ve token birbirinden farklı, güvenli rastgele üretilmiş 16 
 Olağan başarılı yanıt örneği
 
 ```json
-{"title":"Deneme","version":"örnek","admin":true,"poll":true,"players":[{"me":true,"name":"Ada","scores":["4/6","","","","",""],"grids":["","","","","",""],"played":[true,false,false,false,false,false]}]}
+{"title":"Deneme","version":"örnek","admin":true,"poll":true,"players":[{"me":true,"name":"Ada","scores":["4/6","","","","",""],"grids":["","","","","",""],"played":[true,false,false,false,false,false]}],"suggestions":[{"id":"…","title":"Deneme","url":"https://example.com/","by":"Ada","mine":true}]}
 ```
 
 version opak bir metindir. Tarih ya da grup değişince wait gönderilmez. Değişiklik yoksa unchanged ve poll true ile version döner. Aktif sekmede kısa sorgular 8 saniyeden 120 saniyeye seyrekleşir, beş dakika boşta durur. Flutter arka planda ve oyun sırasında da durur. D1 tetikleyicileri sürümü kalıcı artırır. Aynı skor tekrarı sürümü değiştirmez.

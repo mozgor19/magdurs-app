@@ -14,6 +14,19 @@ function nameOf(s){
 }
 // Wordle TR, Wordle EN, Krillion, Nadidle, Size It Up, Minellion
 const units=['','','m','m','puan','blok'], most=[6,6,7000,7000,500,210]
+// A suggested game: a web address and a short name, the site's name when none is given.
+function linkOf(raw){
+  requireInput(typeof raw==='string'&&raw.length<=300&&URL.canParse(raw))
+  const url=new URL(raw)
+  requireInput(/^https?:$/.test(url.protocol)&&!url.username&&!url.password&&url.hostname.includes('.')&&url.href.length<=300)
+  return url
+}
+function titleOf(raw,url){
+  requireInput(raw===undefined||typeof raw==='string')
+  const title=(raw||'').normalize('NFC').trim().replace(/\s+/gu,' ')||url.hostname.replace(/^www\./,'').slice(0,40)
+  requireInput([...title].length<=40&&!/\p{C}/u.test(title))
+  return title
+}
 function valueOf(game,score){
   requireInput(typeof score==='string' && (game<2?/^[1-6X]\/6$/:new RegExp('^(0|[1-9]\\d{0,3}) '+units[game]+'$')).test(score))
   const n=score==='X/6'?0:parseInt(score,10)
@@ -229,6 +242,23 @@ async function processRequest(data,env,ip){
         ON CONFLICT(room,member,day,game) DO UPDATE SET value=excluded.value,grid=excluded.grid
         WHERE scores.value<>excluded.value OR scores.grid IS NOT excluded.grid`,day,game,valueOf(game,score),gridOf(game,score,data.grid),...everywhereArgs).run()
     }
+  }else if(action==='suggest'){
+    const url=linkOf(data.url), title=titleOf(data.title,url)
+    const me=await q(actor,...auth).first('id')
+    if(!me)return denied()
+    const made=await q(`INSERT INTO suggestions(id,room,member,title,url) SELECT ?,?,?,?,?
+      WHERE (SELECT COUNT(*) FROM suggestions WHERE room=?)<50 ON CONFLICT(room,url) DO NOTHING RETURNING id`,
+      random(16),room,me,title,url.href,room).first()
+    if(!made){
+      const known=await q('SELECT 1 FROM suggestions WHERE room=? AND url=?',room,url.href).first()
+      return reply(known?'Bu oyun zaten önerilmiş.':'Grupta en fazla 50 öneri olabilir. Önce eskilerden sil.',409)
+    }
+  }else if(action==='unsuggest'){
+    requireInput(validId(data.id))
+    // Your own suggestion, or any of them for the group's owner.
+    const gone=await q(`DELETE FROM suggestions WHERE id=? AND room=? AND (member=(${actor}) OR (${actor})=(${owner})) RETURNING id`,
+      data.id,room,...auth,...auth,room).first()
+    if(!gone)return reply('Bu öneri silinemedi. Sayfayı yenile.',409)
   }else if(action!=='read')return invalid()
 
   const ver=v=>day+'.'+v
@@ -238,7 +268,7 @@ async function processRequest(data,env,ip){
     if(data.wait===ver(meta.version))return reply({unchanged:true,version:data.wait,poll:true})
   }
   // One consistent snapshot. For a game the reader has not entered, others show only that they played.
-  const {results}=await q(`SELECT r.title,r.version,r.owner=a.id AS admin,m.id,m.name,
+  const [{results},{results:ideas}]=await env.DB.batch([q(`SELECT r.title,r.version,r.owner=a.id AS admin,m.id,m.name,
       m.id=a.id AS me,s.game,
       CASE WHEN own.game IS NOT NULL THEN s.value END AS value,CASE WHEN own.game IS NOT NULL THEN s.grid END AS grid
     FROM members a JOIN rooms r ON r.id=a.room
@@ -246,7 +276,10 @@ async function processRequest(data,env,ip){
     LEFT JOIN scores s ON s.room=m.room AND s.member=m.id AND s.day=?
     LEFT JOIN scores own ON own.room=a.room AND own.member=a.id AND own.day=s.day AND own.game=s.game
     WHERE a.room=? AND a.id=(${actor})
-    ORDER BY me DESC,m.slug,s.game`,day,room,...auth).all()
+    ORDER BY me DESC,m.slug,s.game`,day,room,...auth),
+    q(`SELECT s.id,s.title,s.url,m.name,s.member=(${actor}) AS mine FROM suggestions s
+      JOIN members m ON m.room=s.room AND m.id=s.member WHERE s.room=? ORDER BY s.created DESC,s.rowid DESC`,...auth,room)
+  ])
   if(!results.length)return denied()
   const players=new Map()
   for(const row of results){
@@ -258,7 +291,7 @@ async function processRequest(data,env,ip){
     players.get(row.id).grids[row.game]=row.grid||''
   }
   const {title,version,admin}=results[0]
-  return reply({title,version:ver(version),admin:!!admin,players:[...players.values()],poll:true,since:firstDay(env),...extra})
+  return reply({title,version:ver(version),admin:!!admin,players:[...players.values()],suggestions:ideas.map(s=>({id:s.id,title:s.title,url:s.url,by:s.name,mine:!!s.mine})),poll:true,since:firstDay(env),...extra})
 }
 
 export default {

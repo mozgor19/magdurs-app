@@ -127,7 +127,7 @@ const dates=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Istanbul'})
 const today=()=>dates.format(new Date())
 // The server says when its calendar starts.
 let since='2000-01-01'
-let current=today(),day=current,players=[],me,seq=0,timer
+let current=today(),day=current,players=[],ideas=[],me,seq=0,timer
 const label=()=>new Date(day+'T12:00Z').toLocaleDateString('tr-TR',{day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Istanbul'})
 function notice(message){
   $('toast').textContent=message
@@ -251,7 +251,7 @@ async function sync(change={},wait=false){
     if(request!==seq)return false
     if(res.status===403){
       const was=member
-      member=false;me=null;admin=false;players=[];version='';ready=true
+      member=false;me=null;admin=false;players=[];ideas=[];version='';ready=true
       if(was)$('modal').close()
       render()
       if(action!=='read'||was)throw Error(data)
@@ -265,6 +265,7 @@ async function sync(change={},wait=false){
     ready=member=true
     version=data.version;since=data.since||since;admin=data.admin;title=data.title
     if(redraw){
+      ideas=data.suggestions||[]
       players=data.players.map(p=>({...p,scores:p.scores.map((v,i)=>cleanScore(i,v)),grids:p.grids||[]}))
       me=players.find(p=>p.me)
       remember()
@@ -508,12 +509,48 @@ function render(){
       cell.append(grid)
     })
   }
+  drawIdeas()
   // Only this player's own scores, never a friend's.
   $('whatsapp').hidden=!me?.scores.some(Boolean)
   // Not wa.me: its redirect turns every emoji into U+FFFD.
   if(me)$('whatsapp').href='https://api.whatsapp.com/send?text='+encodeURIComponent(ownMessage())
   if(!(navigator.standalone===true||matchMedia('(display-mode: standalone)').matches))$('whatsapp').target='_blank'
   $('hint').textContent='🔒 Kendi sonucunu girince arkadaşlarının skoru açılır. İçe aktarılanlar yalnızca bu tarayıcıda tutulur.'
+}
+// Games suggested by the group. Names and links come from members, so they are only ever set as text.
+function drawIdeas(){
+  $('ideas').hidden=!companion||!member
+  $('ideaList').replaceChildren()
+  if(!ideas.length)$('ideaList').append(Object.assign(document.createElement('p'),{textContent:'Henüz öneri yok. Sevdiğin bir oyunun linkini gruba bırak.'}))
+  for(const idea of ideas){
+    if(!/^https?:\/\//.test(idea.url))continue
+    const row=document.createElement('div'), about=document.createElement('div'), open=document.createElement('a')
+    row.className='idea'
+    about.append(Object.assign(document.createElement('strong'),{textContent:idea.title}),
+      Object.assign(document.createElement('small'),{textContent:new URL(idea.url).hostname.replace(/^www\./,'')+' · '+(idea.mine?'sen önerdin':idea.by+' önerdi')}))
+    Object.assign(open,{textContent:'Aç ↗',href:idea.url,target:'_blank',rel:'noopener noreferrer'})
+    row.append(about,open)
+    if(idea.mine||admin){
+      const remove=Object.assign(document.createElement('button'),{textContent:'Sil'})
+      remove.setAttribute('aria-label',idea.title+' önerisini sil')
+      remove.onclick=async()=>{
+        if(confirm('“'+idea.title+'” önerisi silinsin mi?')&&await sync({action:'unsuggest',id:idea.id}))notice('Öneri silindi.')
+      }
+      row.append(remove)
+    }
+    $('ideaList').append(row)
+  }
+}
+$('suggest').onclick=()=>{
+  openBox('Oyun öner','<form novalidate><label>Oyunun linki<input id="ideaUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="none" maxlength="300" placeholder="https://…" autofocus></label><label>Oyunun adı (istersen)<input id="ideaTitle" maxlength="40" autocomplete="off"></label><button class="dark">Gruba öner</button></form>')
+  $('content').querySelector('form').onsubmit=async e=>{
+    e.preventDefault()
+    // A game's share text works too, the link is picked out of it. So does an address without https.
+    const raw=$('ideaUrl').value.trim(), found=raw.match(/https?:\/\/\S+/i)?.[0]||(/^[^\s:\/]+\.[^\s]+$/.test(raw)?'https://'+raw:'')
+    if(!found||!URL.canParse(found)||!new URL(found).hostname.includes('.')){$('error').textContent='Oyunun linkini yapıştır. Örneğin https://minellion.io';return}
+    if(new URL(found).origin===location.origin){$('error').textContent='Bu Mağdurs’un kendi linki. Oyunun linkini yapıştır.';return}
+    if(await sync({action:'suggest',url:found,title:$('ideaTitle').value.trim()})){$('modal').close();notice('Oyun gruba önerildi.')}
+  }
 }
 function openBox(title,html){
   $('error').textContent=''
