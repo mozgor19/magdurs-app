@@ -500,10 +500,24 @@ function drawStats(){
   add($('boards'),'p','','Lider, en çok gün birinci olandır. Oyunlarda eşitlik olursa ortalamaya bakılır. Bilinemeyen Wordle 7 deneme sayılır. Bugün skorunu girmediğin oyun, sen girene kadar hesaba katılmaz.')
 }
 
+// Drawings for added games, by the site they live on. Any other game gets a tile with its first letter.
+const drawings={
+  'worldle.teuteuf.fr':'<circle cx="75" cy="66" r="42" fill="#6db9ee"/><path fill="#6fc35a" d="M41 50q8-15 25-20 9 4 4 12t-9 9q2 9-6 11-8-3-14-12Zm39 0q14-9 30-2 9 11 6 24-8 14-17 24-9-5-8-17-15-5-11-29Zm-33 26q12-2 18 8-1 11-7 16-10-8-11-24Z"/>',
+  'travle.earth':'<path d="M38 92q4-26 30-24t24-14q-2-18 20-20" stroke-dasharray="1 9" stroke-width="5"/><circle cx="36" cy="96" r="10" fill="#6be3a4"/><circle cx="70" cy="68" r="7" fill="#fffdf4"/><path fill="#ff865d" d="M112 62q-19-20-19-33a19 19 0 0 1 38 0q0 13-19 33Z"/><circle cx="112" cy="29" r="7" fill="#fffdf4"/>',
+  'geogridgame.com':'<g transform="rotate(-6 75 66)"><rect x="34" y="25" width="82" height="82" rx="10" fill="#fffdf4"/><path stroke="none" fill="#6be3a4" d="M36 36q0-9 9-9h15v25H36Zm53 16h25v27H89Z"/><path stroke="none" fill="#ffb541" d="M62 52h26v27H62Z"/><path stroke="none" fill="#ff8b84" d="M36 81h25v24H45q-9 0-9-9Z"/><path d="M61.5 25v82m27-82v82M34 52h82M34 80h82"/><rect x="34" y="25" width="82" height="82" rx="10"/></g>',
+  'vexle.org':'<path d="M42 22v90" stroke-width="5"/><path fill="#ff7b6b" d="M42 27q20-11 38 0t38 0v19q-20 11-38 0t-38 0Z"/><path fill="#fffdf4" d="M42 46q20-11 38 0t38 0v18q-20 11-38 0t-38 0Z"/><path fill="#55b9ef" d="M42 64q20-11 38 0t38 0v18q-20 11-38 0t-38 0Z"/>',
+  'angle.wtf':'<path fill="#ffce51" d="M36 98h48q0-23-15-37Z"/><path d="M122 98H36l56-66" stroke-width="5"/><path d="M84 98q0-23-15-37"/><circle cx="36" cy="98" r="7" fill="#ff7b6b"/>',
+  'timeguessr.com':'<g transform="rotate(-7 66 62)"><rect x="24" y="28" width="76" height="72" rx="6" fill="#fffdf4"/><path fill="#8fd0f5" d="M32 36h60v42H32Z"/><path fill="#6fc35a" d="m32 78 18-24 14 15 9-9 19 18Z"/><circle cx="78" cy="47" r="5" fill="#ffce51"/></g><circle cx="104" cy="82" r="25" fill="#ffce51"/><path d="M104 67v15l11 7"/>',
+  'eradle.com':'<path fill="#f6d79b" d="m28 38 31-10 32 10 31-10v66l-31 10-32-10-31 10Z"/><path d="M59 28v66m32-56v66" stroke-width="2.4"/><path d="M38 78q12-20 27-12t18-14" stroke="#c0563f" stroke-dasharray="6 6"/><path d="m92 47 12 12m0-12L92 59" stroke="#c0563f" stroke-width="5"/>'
+}
+function letterArt(name){
+  const letter=[...name.toLocaleUpperCase('tr-TR')].find(c=>/[\p{L}\p{N}]/u.test(c))||'?'
+  return '<g transform="translate(43 30) rotate(-8 32 32)"><rect y="5" width="66" height="66" rx="13" fill="#242322"/><rect width="66" height="66" rx="13" fill="#fffdf4"/><text x="33" y="49" font-size="45" text-anchor="middle" stroke="none" fill="#242322">'+letter+'</text></g><circle cx="114" cy="88" r="13" fill="#ff865d"/><path fill="#fffdf4" stroke-width="2.4" d="m110 81 11 7-11 7Z"/>'
+}
 function art(i){
   const stars='<path d="M23 22v18m-9-9h18M131 87v14m-7-7h14" stroke-width="3"/><circle cx="116" cy="16" r="3" fill="#222"/>'
   const tile=(x,y,r,c,l)=>`<g transform="translate(${x} ${y}) rotate(${r} 28 28)"><rect y="4" width="56" height="56" rx="10" fill="#242322"/><rect width="56" height="56" rx="10" fill="${c}"/><text x="28" y="41" font-size="37" text-anchor="middle" stroke="none" fill="#242322">${l}</text></g>`
-  return `<svg aria-hidden="true" viewBox="0 0 150 125" fill="none" stroke="#242322" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">${stars}${i<2?tile(29,47,-13,'#fffdf4',i?'W':'T')+tile(72,26,12,i?'#ffb541':'#6be3a4',i?'E':'Ş'):i===4?
+  return `<svg aria-hidden="true" viewBox="0 0 150 125" fill="none" stroke="#242322" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">${stars}${i>=builtin?drawings[games[i].site]||letterArt(games[i][0]):i<2?tile(29,47,-13,'#fffdf4',i?'W':'T')+tile(72,26,12,i?'#ffb541':'#6be3a4',i?'E':'Ş'):i===4?
   '<path fill="#fffdf4" d="M22 104V36h24v68Z"/><path d="M22 53h10M22 70h14M22 87h10" stroke-width="3"/><path fill="#ff7b6b" d="M62 104V74h26v30Z"/><path fill="#ffce51" d="M98 104V52q0-14 14-14t14 14v52Z"/><path d="M12 104h124"/><path d="M75 62V44m-6 7 6-7 6 7" stroke-width="3.6"/>':i===5?
   '<g transform="rotate(-8 75 68)"><path fill="#8a5a3c" d="M36 42h74v66H36Z"/><path fill="#6fc35a" d="M36 42h74v21h-9v8H88v-8H75v11H62V63H49v8H36Z"/><path fill="#b98560" stroke="none" d="M47 82h11v11H47zm36 6h11v11H83z"/></g><path fill="#c98d4f" d="m64 92 44-52 9 8-44 52Z"/><path fill="#5fd6e0" d="M80 24q34-2 50 36l-10 5Q105 40 77 36Z"/>':i===2?
   '<g transform="rotate(-12 75 65)"><path d="M62 48V24h22v10H73v14M45 61 20 46v40l25-13" fill="#ff865d"/><rect x="33" y="41" width="100" height="55" rx="28" fill="#ffce51"/><circle cx="98" cy="68" r="21" fill="#fff"/><circle cx="98" cy="68" r="14" fill="#55b9ef"/><path d="m93 66 5-5" stroke="white"/><path d="M48 63h12m-12 9h12"/></g><circle cx="134" cy="31" r="6" fill="white"/>':
@@ -561,10 +575,11 @@ function render(){
     const standalone=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches
     const target=standalone?'':' target="_blank"'
     const open=framed.includes(i)?'<button class="dark">Oyna</button>':'<a'+target+' rel="noopener noreferrer">Oyna ↗</a>'
-    if(i>=builtin){card.className='mini';card.style.background=['#ffe298','#b8dffa','#dbccff','#ffcbc0','#d6e3a5','#bce8cd'][i%6]}
-    card.innerHTML=(i<builtin?art(i):'')+'<small></small><h2></h2><b></b><p class="leader"></p><div>'+(day===today()?open:'')+'<button>'+(score?'Düzenle':i<builtin?'＋ Sonuç ekle':'＋ Ekle')+'</button></div>'
+    if(i>=builtin)card.style.background=['#ffe298','#b8dffa','#dbccff','#ffcbc0','#d6e3a5','#bce8cd'][i%6]
+    card.innerHTML=art(i)+'<small></small><h2></h2><b></b><p class="leader"></p><div>'+(day===today()?open:'')+'<button>'+(score?'Düzenle':'＋ Sonuç ekle')+'</button></div>'
     card.querySelector('small').textContent=lang
-    card.querySelector('h2').textContent=name
+    card.querySelector('h2').textContent=card.querySelector('h2').title=name
+    card.classList.toggle('long',[...name].length>11)
     card.querySelector('b').textContent=score?nice(i,score):''
     // Without your own score the leader would give the others' results away.
     const names=score?leaders(i,[...players,...local]):[]

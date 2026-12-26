@@ -202,23 +202,21 @@ pre.grid em{display:inline-block;min-width:2.6em;text-align:right;font:600 .85em
 .details span{font-weight:700}
 .details p{margin:0;font-size:13px}
 .details pre.grid span,.details pre.grid em{font-weight:400}
-/* Games added by link: the same card without the drawing, so a long list stays short. */
-article.mini{min-height:0;padding:14px 16px;border-radius:17px;box-shadow:2px 3px}
-article.mini h2{font-size:20px;letter-spacing:-.03em;margin:2px 0 3px;overflow-wrap:anywhere}
-article.mini b{min-height:0}
-article.mini b:empty{display:none}
-article.mini small{font-size:11px;font-weight:400}
-article.mini div{display:flex;flex-wrap:nowrap;gap:6px}
-article.mini div>*{flex:1;min-height:40px;padding:6px 4px;font-size:13px;text-align:center;display:grid;place-content:center}
+/* Every game card has one size and one order, whatever its name or score: picture, language, name, score, leader, buttons. */
+#cards{grid-auto-rows:1fr}
+article{display:flex;flex-direction:column}
+article h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2;max-width:62%}
+article b{white-space:nowrap}
+article>div{margin-top:auto}
+article>div>*{height:44px;line-height:20px;padding-block:0;display:grid;place-content:center}
+article.long h2{font-size:25px;line-height:41px}
+@media(max-width:760px){
+ article h2{max-width:none}
+ article.long h2{font-size:clamp(14px,4.1vw,20px);line-height:clamp(24px,6.78vw,33.6px)}
+}
 .board[data-game=x0]{background:#ffe298}.board[data-game=x1]{background:#b8dffa}.board[data-game=x2]{background:#dbccff}.board[data-game=x3]{background:#ffcbc0}.board[data-game=x4]{background:#d6e3a5}.board[data-game=x5]{background:#bce8cd}
 #content details{margin-top:14px;padding-bottom:0}
 #content details label{display:block;margin-top:12px}
-@media(max-width:760px){
- article.mini{display:flex;flex-direction:column;padding:12px}
- article.mini h2{font-size:18px}
- article.mini div{margin-top:auto}
- article.mini div>*{font-size:12px;letter-spacing:-.02em}
-}
 #import{margin-top:14px}
 @media(max-width:760px){#board th button{font-size:13px;padding:7px 17px 7px 9px;letter-spacing:-.01em}#board th button:after{right:6px}#share+#import{margin-top:8px}}
 @media(max-width:360px){#board th:first-child{min-width:92px}#board th,#board td{min-width:50px}}

@@ -79,10 +79,17 @@ try{
   await x.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort())
   p.setDefaultTimeout(8000);p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept())
   await p.goto(base+'/manifest.webmanifest');await p.evaluate(([t,r,n])=>Object.assign(localStorage,{login:t,room:r,accountName:n,'clubs-v1':JSON.stringify([{room:r,title:'Deneme'}])}),[token,room,name])
-  await p.goto(base);await p.waitForSelector('#tabs:visible');await p.waitForSelector('article.mini');return p
+  await p.goto(base);await p.waitForSelector('#tabs:visible');await p.waitForSelector('article:nth-child(7)');return p
  }
  const p=await open(devices['iPhone 13'],a,'Ada'), shot=(p,n,o={fullPage:true})=>process.env.SHOTS&&p.screenshot({path:process.env.SHOTS+'/'+n+'.png',...o})
- assert.equal(await p.locator('article').count(),13);assert.equal(await p.locator('article.mini').count(),7);assert.equal(await p.locator('#rows img,#cards img').count(),0)
+ assert.equal(await p.locator('article').count(),13);assert.equal(await p.locator('article>svg').count(),13)
+ const cards=async p=>{
+  // One size and one place for everything, for every game.
+  const all=await p.evaluate(()=>[...document.querySelectorAll('article')].map(a=>{const o=a.getBoundingClientRect();return [o.width,o.height,...[...a.querySelectorAll('svg,h2,b,.leader,div>*')].map(e=>e.getBoundingClientRect().top-o.top)].map(Math.round).join()}))
+  assert.equal(new Set(all).size,1,all.join('\n'))
+ }
+ await cards(p)
+ assert.equal(await p.locator('#rows img,#cards img').count(),0)
  const row=(p,name)=>p.locator('#rows tr[data-game="'+name+'"]')
  // Real share texts of the games, as their own code builds them.
  const texts=[
@@ -133,8 +140,8 @@ try{
  await p.click('#tabStats');await p.waitForSelector('.board:has-text("Worldle")');assert.equal(await p.locator('.board:has-text("Oyun31")').count(),0);await shot(p,'44-istatistik')
  // Reopening in the app on an added game still finds it.
  const small=await open({...devices['iPhone SE']},c,'Can');assert(await small.evaluate(()=>[...document.querySelectorAll('#tabs button')].every(b=>b.scrollWidth<=b.clientWidth)));await small.click('#tabTable');await small.waitForSelector('#rows td');assert(await small.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await shot(small,'45-kucuk')
- await small.evaluate(()=>sessionStorage.setItem('returnGame',JSON.stringify({i:games[6].id,day:today(),hash:location.hash})));await small.reload();await small.waitForSelector('#content h2:text-is("Worldle sonucu")')
- const d=await open({viewport:{width:1280,height:850}},b,'Bora');await d.click('#tabTable');await d.waitForSelector('#rows td');await row(d,'Size It Up').locator('button').click();await shot(d,'46-masaustu')
+ await small.click('#tabPlay');await cards(small);await small.evaluate(()=>sessionStorage.setItem('returnGame',JSON.stringify({i:games[6].id,day:today(),hash:location.hash})));await small.reload();await small.waitForSelector('#content h2:text-is("Worldle sonucu")')
+ const d=await open({viewport:{width:1280,height:850}},b,'Bora');await cards(d);await shot(d,'47-masaustu-oyunlar');await d.click('#tabTable');await d.waitForSelector('#rows td');await row(d,'Size It Up').locator('button').click();await shot(d,'46-masaustu')
  assert.deepEqual(errors,[])
  console.log('OK page: share texts, table, aligned rows, suggestions, settings, small phone')
 }finally{await browser.close();site.close()}
