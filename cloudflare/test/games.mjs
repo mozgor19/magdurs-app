@@ -24,7 +24,7 @@ async function post(token,action,p={},expected=200){
 const browser=await chromium.launch(), errors=[]
 try{
  for(const [t,name] of [[a,'Ada'],[b,'Bora'],[c,'Can'],[z,'Zed']])await post(t,'register',{name,password:'1'.repeat(64)})
- await post(a,'create',{title:'Deneme'});await post(b,'create',{room:room2,title:'İkinci'})
+ const k=id();await post(k,'register',{name:'Admin',password:'9'.repeat(64)});const boss=(action,p={},code)=>post(k,action,{boss:true,...p},code);await post(a,'create',{title:'Deneme'});await post(b,'create',{room:room2,title:'İkinci'})
  for(const t of [b,c])await post(t,'join',{invite:(await post(a,'invite')).invite})
  // A link with a game joins at once, under its own name or the given one.
  const old=(await post(a,'read')).version
@@ -46,8 +46,8 @@ try{
  r=await post(b,'suggest',{url:'https://travle.earth/',title:'Travle'});assert.deepEqual(r.outcome,{added:'Travle'});assert(!r.suggestions.some(s=>s.title==='Travle'))
  const travle=r.games[1].id;assert.equal(r.games[1].lower,1)
  // Only the owner overrules the check.
- const held=r.suggestions.find(s=>s.url.includes('yok.example')).id;await post(c,'adopt',{id:held},409)
- r=await post(a,'adopt',{id:held});assert.deepEqual([r.games[2].title,r.games[2].by],['yok.example.com','Can']);const forced=r.games[2].id
+ const held=r.suggestions.find(s=>s.url.includes('yok.example')).id;for(const t of [a,c])await post(t,'adopt',{id:held},409)
+ r=await boss('adopt',{id:held});assert.deepEqual([r.games[2].title,r.games[2].by],['yok.example.com','Can']);const forced=r.games[2].id
  console.log('OK link check: game, not a game, closed, wrong name, name only, duplicates, owner')
 
  // Results: lock, first result settles the direction, all groups of the account.
@@ -65,9 +65,9 @@ try{
  assert.deepEqual(of('Bora')[worldle].all,{wins:1,played:1,average:3});assert.deepEqual(of('Ada')[worldle].all,{wins:0,played:1,average:7})
  assert.deepEqual(of('Bora')[travle].week,{wins:1,played:1,average:0});assert.deepEqual(of('Ada')[forced].all,{wins:1,played:1,average:38123})
  // Direction and removal: the one who added it or the owner. Results return with the game.
- await post(c,'tune',{game:worldle,lower:0},409);await post(c,'drop',{game:worldle},409);await post(b,'tune',{game:worldle,lower:2},400)
- assert.equal((await post(b,'tune',{game:worldle,lower:0})).games[0].lower,0);await post(a,'tune',{game:worldle,lower:1})
- r=await post(a,'drop',{game:forced});assert.equal(r.games.length,2);assert.equal(r.players[0].extra[forced],undefined);assert.equal((await post(a,'stats')).players[0].extra[forced],undefined)
+ await post(c,'tune',{game:worldle,lower:0},409);for(const t of [a,c])await post(t,'drop',{game:worldle},409);await post(b,'tune',{game:worldle,lower:2},400)
+ assert.equal((await post(b,'tune',{game:worldle,lower:0})).games[0].lower,0);await boss('tune',{game:worldle,lower:1})
+ r=await boss('drop',{game:forced});assert.equal(r.games.length,2);assert.equal(r.players[0].extra[forced],undefined);assert.equal((await post(a,'stats')).players[0].extra[forced],undefined)
  // A new group brings the day's results along.
  const room3=id();await post(a,'create',{room:room3,title:'Üç'});r=await post(a,'suggest',{room:room3,url:'https://travle.earth/'});assert.equal(r.players[0].extra[travle].score,'2')
  for(const u of ['timeguessr.example.com/','eradle.example.com/daily/','angle.example.com/','www.geogridgame.com/'])await post(c,'suggest',{url:'https://'+u})
@@ -140,8 +140,10 @@ try{
  await suggest('','Hayalimdeki Oyun');await p.locator('.idea:has-text("Hayalimdeki")').waitFor()
  await p.locator('.idea:has-text("Hayalimdeki") button:text-is("Link ekle")').click();assert.equal(await p.inputValue('#ideaTitle'),'Hayalimdeki Oyun');await p.click('#close')
  await suggest('Şunu dene https://oyun31.example.com/');await p.click('#toast:has-text("Oyun31 oyunlara eklendi") button');await p.waitForSelector('#cards:visible');await p.click('#tabIdeas');assert.equal(await p.locator('article').count(),14)
- await p.locator('.idea:has-text("gazete.example.com") button:text-is("Yine de ekle")').click();await shot(p,'43-oneriler',{});await p.click('#tabPlay');await p.locator('article:has(h2:text-is("gazete.example.com"))').waitFor()
- await p.locator('article:has(h2:text-is("gazete.example.com")) button:last-child').click();await p.click('summary:text-is("Oyun ayarları")');await p.click('#drop');await p.waitForFunction(()=>document.querySelectorAll('article').length===14)
+ await shot(p,'43-oneriler',{});assert.equal(await p.locator('.idea button:text-is("Yine de ekle")').count(),0)
+ const chief=await open(devices['iPhone 13'],k,'Admin');await chief.click('#tabIdeas');await chief.locator('.idea:has-text("gazete.example.com") button:text-is("Yine de ekle")').click();await chief.waitForFunction(()=>games.length===15);await p.click('#tabTable');await p.click('#refresh');await p.click('#tabPlay');await p.locator('article:has(h2:text-is("gazete.example.com"))').waitFor()
+ await p.locator('article:has(h2:text-is("gazete.example.com")) button:last-child').click();assert.equal(await p.locator('#drop').count(),0);await p.click('#close');await chief.click('#tabPlay');await chief.locator('article:has(h2:text-is("gazete.example.com")) button:last-child').click();await chief.click('summary:text-is("Oyun ayarları")');await chief.click('#drop');await chief.waitForFunction(()=>document.querySelectorAll('article').length===14)
+ await p.click('#tabTable');await p.click('#refresh');await p.click('#tabPlay');await p.waitForFunction(()=>document.querySelectorAll('article').length===14)
  await p.click('#tabStats');await p.waitForSelector('.board:has-text("Worldle")');assert.equal(await p.locator('.board:has-text("Oyun31")').count(),0);await shot(p,'44-istatistik')
  // Reopening in the app on an added game still finds it.
  const small=await open({...devices['iPhone SE']},c,'Can');assert(await small.evaluate(()=>[...document.querySelectorAll('#tabs button')].every(b=>b.scrollWidth<=b.clientWidth)));await small.click('#tabTable');await small.waitForSelector('#rows td');assert(await small.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await shot(small,'45-kucuk')

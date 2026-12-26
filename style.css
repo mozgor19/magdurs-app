@@ -234,3 +234,9 @@ html:has(#modal[open]){overflow:hidden}
 #content details button{display:block;width:100%;margin-top:10px}
 #lesson[hidden],#learned[hidden]{display:none}
 #learned p{margin:0 0 10px}
+.manage>div{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid #dcd8cc}
+.manage span{flex:1;min-width:0}
+.manage strong{display:block;margin:0;font-size:15px;letter-spacing:0;font-weight:800;overflow-wrap:anywhere}
+.manage small{color:#64645d}
+#content .manage button{margin:0;padding:8px 11px;font-size:13px}
+#content h3{margin:20px 0 4px}

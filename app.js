@@ -172,8 +172,10 @@ let invitation=route?.[2]||''
 // Signed in browsers use one key for every group. Others keep a key per group.
 const signedIn=companion&&!!localStorage.login
 const token=signedIn?localStorage.login:localStorage[room] ||=uid()
+// The admin account asks for its rights with every request, the server decides whether it has them.
+const asAdmin=()=>signedIn&&localStorage.accountAdmin?{boss:true}:{}
 const known=()=>JSON.parse(localStorage.getItem('clubs-v1')||'[]')
-let member=false, admin=false, title='', version='', live, retry, writing=false, ready=false
+let member=false, admin=false, boss=false, founder='', title='', version='', live, retry, writing=false, ready=false
 window.onhashchange=()=>location.reload()
 const dates=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Istanbul'})
 const today=()=>dates.format(new Date())
@@ -262,8 +264,11 @@ function authBox(register=false){
 }
 async function refreshAccount(){
   if(!signedIn)return
+  const before=!!localStorage.accountAdmin
   try{
-    const {rooms}=await accountCall('account')
+    const {rooms,admin:chief}=await accountCall('account')
+    // The rights changed since the last visit, the group is read again with the new ones.
+    if(before!==!!chief&&(route||!fresh&&localStorage.room===room))sync()
     if(!route&&!fresh&&!member&&!writing&&rooms.length&&!rooms.some(c=>c.room===localStorage.room))go('#'+rooms[0].room)
   }catch(e){
     if(e.code===401){forgetAccount();location.reload()}
@@ -299,12 +304,12 @@ async function sync(change={},wait=false){
   let again=0
   try{
     const res=await fetch('/api',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({room,token,day,action,...change,...(wait?{wait:version}:{})})})
+      body:JSON.stringify({room,token,day,action,...asAdmin(),...change,...(wait?{wait:version}:{})})})
     const data=await res.json()
     if(request!==seq)return false
     if(res.status===403){
       const was=member
-      member=false;me=null;admin=false;players=[];ideas=[];voids=[];setGames();version='';ready=true
+      member=false;me=null;admin=boss=false;players=[];ideas=[];voids=[];setGames();version='';ready=true
       if(was)$('modal').close()
       render()
       if(action!=='read'||was)throw Error(data)
@@ -317,7 +322,7 @@ async function sync(change={},wait=false){
     if(!wait)lastTouch=Date.now()
     const redraw=!wait||data.version!==version
     ready=member=true
-    version=data.version;since=data.since||since;admin=data.admin;title=data.title
+    version=data.version;since=data.since||since;admin=data.admin;boss=data.boss===true;founder=data.founder||'';title=data.title
     if(redraw){
       ideas=data.suggestions||[]
       voids=data.voids||[]
@@ -390,21 +395,37 @@ function linkBox(){
   }
 }
 function groups(){
-  openBox('Gruplar','<div id="clubs"></div><button id="newClub">Yeni grup</button> <button id="joinClub">Davetle katıl</button>')
+  openBox('Gruplar',(founder?'<p id="founder"></p>':'')+'<div id="clubs"></div>'+(boss?'':'<button id="newClub">Yeni grup</button> <button id="joinClub">Davetle katıl</button>'))
+  if(founder)$('founder').textContent=title+' grubunun kurucusu: '+founder
   for(const c of known()){
     const b=document.createElement('button')
     b.textContent=c.title+(c.room===room?' ✓':'')
     b.onclick=()=>go('#'+c.room)
     $('clubs').append(b)
   }
-  $('newClub').onclick=()=>go('#new')
-  $('joinClub').onclick=linkBox
+  if(!boss){
+    $('newClub').onclick=()=>go('#new')
+    $('joinClub').onclick=linkBox
+  }
   if(!admin)return
   const box=document.createElement('div')
-  box.innerHTML='<h3>Üyelik yönetimi</h3><button id="cancelInvite">Açık daveti iptal et</button>'
+  box.innerHTML='<h3>'+(boss?'Bu grubu yönet':companion?'Davet':'Üyelik yönetimi')+'</h3><button id="cancelInvite">Açık daveti iptal et</button>'
   $('content').append(box)
   $('cancelInvite').onclick=async()=>{
     if(await sync({action:'cancel'})){$('modal').close();notice('Davet iptal edildi.')}
+  }
+  // In the website's groups only the admin removes members and changes the group itself.
+  if(companion&&!boss)return
+  if(boss){
+    const rename=document.createElement('button'), erase=document.createElement('button')
+    rename.textContent='Grubun adını değiştir'
+    rename.onclick=async()=>{
+      const name=prompt('Grubun yeni adı',title)?.trim()
+      if(name&&name!==title&&await sync({action:'group',title:name})){$('modal').close();notice('Grubun adı değişti.')}
+    }
+    erase.textContent='Grubu tamamen sil'
+    erase.onclick=()=>eraseGroup({room,title})
+    box.append(rename,erase)
   }
   for(const p of players.filter(x=>!x.me)){
     const b=document.createElement('button')
@@ -455,7 +476,7 @@ $('all').onclick=()=>{range='all';drawStats()}
 async function loadStats(){
   drawStats()
   try{
-    const res=await fetch('/api',{method:'POST',signal:AbortSignal.timeout(10000),headers:{'Content-Type':'application/json'},body:JSON.stringify({room,token,day:today(),action:'stats'})})
+    const res=await fetch('/api',{method:'POST',signal:AbortSignal.timeout(10000),headers:{'Content-Type':'application/json'},body:JSON.stringify({room,token,day:today(),action:'stats',...asAdmin()})})
     const data=await res.json()
     if(!res.ok)throw Error(data)
     stats=data
@@ -576,7 +597,7 @@ function leaders(i,everyone){
 }
 function render(){
   $('quick').hidden=!me||day!==today()
-  $('quick').nextElementSibling.textContent=day===today()?'Oyunlar otomatik okunmaz. Paylaşım metnini yapıştır veya elle gir.':pastNote
+  $('quick').nextElementSibling.textContent=boss?'Bir oyunun skorlarını görmek, düzeltmek veya silmek için kartındaki Skorlar’a dokun.':day===today()?'Oyunlar otomatik okunmaz. Paylaşım metnini yapıştır veya elle gir.':pastNote
   $('welcome').hidden=member||!ready
   $('club').hidden=!member
   $('tabs').hidden=!companion||!member
@@ -586,7 +607,7 @@ function render(){
   $('invite').hidden=!admin
   $('intro').textContent=invitation?(companion?'Gruba davet edildin':'Gruba katıl'):route?'Bu grup özel':companion&&!signedIn?'Mağdurs’a giriş yap':'Kendi grubunu oluştur'
   const guest=companion&&!signedIn
-  $('info').textContent=guest?(invitation?'Katılmak için giriş yap veya hesap oluştur.':'Grupların hesabında durur. Hangi cihazdan girersen gir karşına gelir.'):invitation?(companion?localStorage.accountName+' olarak katılacaksın.':'Adını seçip katılımını onayla.'):route?'Üyeliğin yoksa yöneticiden yeni bir davet iste.':'Birlikte oynayın. Kendi skorunu kaydettiğinde arkadaşlarının sonucu açılır.'
+  $('info').textContent=guest?(invitation?'Katılmak için giriş yap veya hesap oluştur.':'Grupların hesabında durur. Hangi cihazdan girersen gir karşına gelir.'):invitation?(companion?localStorage.accountName+' olarak katılacaksın.':'Adını seçip katılımını onayla.'):route?'Üyeliğin yoksa grubun kurucusundan davet iste.':'Birlikte oynayın. Kendi skorunu kaydettiğinde arkadaşlarının sonucu açılır.'
   $('setup').textContent=guest?'Giriş yap':invitation?'Katıl':route?'Yeni grup':'Grup oluştur'
   $('setup').onclick=()=>guest?authBox():route&&!invitation?go('#new'):companion&&invitation?sync({action:'join',invite:invitation}):profile()
   $('pasteLink').textContent=guest?'Hesap oluştur':'Davetle katıl'
@@ -601,7 +622,8 @@ function render(){
   if(!companion)$('title').textContent=day===today()?'Günün oyunları':'Geçmiş sonuçlar'
   $('profile').textContent=me?.name||(guest?'Giriş yap':signedIn?localStorage.accountName:'Başla')
   const count=me?.scores.filter(Boolean).length||0
-  $('progress').innerHTML='<span>'+games.map((_,i)=>'<i class="'+(i<count?'done':'')+'"></i>').join('')+'</span>'+count+' / '+games.length+' sonuç kaydedildi'
+  if(boss)$('progress').textContent='Admin görünümü • '+players.length+' oyuncu'
+  else $('progress').innerHTML='<span>'+games.map((_,i)=>'<i class="'+(i<count?'done':'')+'"></i>').join('')+'</span>'+count+' / '+games.length+' sonuç kaydedildi'
   $('cards').replaceChildren()
   const local=me?friends(day).filter(f=>!players.some(p=>keyName(p.name)===keyName(f.name))):[]
   games.forEach(([name,url,lang],i)=>{
@@ -611,7 +633,7 @@ function render(){
     const target=standalone?'':' target="_blank"'
     const open=framed.includes(i)?'<button class="dark">Oyna</button>':'<a'+target+' rel="noopener noreferrer">Oyna ↗</a>'
     if(i>=builtin)card.style.background=['#ffe298','#b8dffa','#dbccff','#ffcbc0','#d6e3a5','#bce8cd'][i%6]
-    card.innerHTML=art(i)+'<small></small><h2></h2><b></b><p class="leader"></p><div>'+(day===today()?open:'')+(day===today()||score?'<button>'+(score?'Sonucum':'＋ Sonuç ekle')+'</button>':'<button disabled>Girilmedi</button>')+'</div>'
+    card.innerHTML=art(i)+'<small></small><h2></h2><b></b><p class="leader"></p><div>'+(day===today()?open:'')+(boss?'<button>Skorlar</button>':day===today()||score?'<button>'+(score?'Sonucum':'＋ Sonuç ekle')+'</button>':'<button disabled>Girilmedi</button>')+'</div>'
     card.querySelector('small').textContent=lang
     card.querySelector('h2').textContent=card.querySelector('h2').title=name
     card.classList.toggle('long',[...name].length>11)
@@ -625,13 +647,13 @@ function render(){
       else{
         card.querySelector('a').href=url
         card.querySelector('a').onclick=()=>{
-          if(me?.scores[i])return
+          if(boss||me?.scores[i])return
           edit(i)
           if(standalone)sessionStorage.setItem('returnGame',JSON.stringify({i:games[i].id,day,hash:location.hash}))
         }
       }
     }
-    card.querySelector('button:last-child').onclick=()=>me?edit(i):profile(()=>edit(i))
+    card.querySelector('button:last-child').onclick=()=>boss?manageBox(i):me?edit(i):profile(()=>edit(i))
     $('cards').append(card)
   })
   drawTable(local)
@@ -641,14 +663,15 @@ function render(){
   // Not wa.me: its redirect turns every emoji into U+FFFD.
   if(me)$('whatsapp').href='https://api.whatsapp.com/send?text='+encodeURIComponent(ownMessage())
   if(!(navigator.standalone===true||matchMedia('(display-mode: standalone)').matches))$('whatsapp').target='_blank'
-  $('hint').textContent=(day===today()?'🔒 Kendi sonucunu girince arkadaşlarının skoru açılır. ':'Geçmiş günlerin skorları herkese açık. ')+'Kareleri görmek için oyunun adına dokun. Sarı olan günün lideri.'+(companion&&admin?' Yanlış girilmiş bir skoru da orada silebilirsin.':'')
+  $('hint').textContent=(boss?'Admin olarak bütün skorları görüyorsun. ':day===today()?'🔒 Kendi sonucunu girince arkadaşlarının skoru açılır. ':'Geçmiş günlerin skorları herkese açık. ')+'Kareleri görmek için oyunun adına dokun. Sarı olan günün lideri.'+(boss?' Skorları düzeltmek için de.':'')
 }
 // One row per game and one column per player, so new games only make the table longer. A tap on a game opens its emoji rows.
 const opened=new Set()
-const removed=(i,p)=>voids.some(x=>x.game===games[i].id&&x.name===p.name)
+const lastVoid=(i,p)=>voids.findLast(x=>x.game===games[i].id&&x.name===p.name)
+const removed=(i,p)=>!!lastVoid(i,p)
 let allOpen=localStorage.tableOpen==='1'
 // Today the others' results wait for your own. Past days are open, unless the server still holds them back.
-const hidden=i=>!me?.scores[i]&&(day===today()||players.some(p=>!p.me&&p.played?.[i]&&!p.scores[i]))
+const hidden=i=>!boss&&!me?.scores[i]&&(day===today()||players.some(p=>!p.me&&p.played?.[i]&&!p.scores[i]))
 function drawTable(local){
   const list=[...(players.length?players:[{name:'Sen',me:true,scores:[]}]),...local]
   const make=(tag,cls,text)=>Object.assign(document.createElement(tag),{className:cls||'',textContent:text??''})
@@ -693,7 +716,7 @@ function drawTable(local){
       if(!locked(p)){
         if(v)cell.append(make('span',best.includes(p.name)?'best':'',brief(i,v)))
         else cell.append(make('span','none','—'))
-        if(removed(i,p))cell.append(make('small','',v?'yeniden girdi':'silindi'))
+        if(removed(i,p))cell.append(make('small','',{changed:'düzeltildi',added:'admin ekledi'}[v&&lastVoid(i,p)?.kind]||(v?'yeniden girdi':'silindi')))
         continue
       }
       // Before your own score only this much is known: played or not.
@@ -713,22 +736,17 @@ function drawTable(local){
       const one=make('div'), title=make('strong','',p.me&&players.length?'Sen':p.name)
       one.append(title,make('span','',(best.includes(p.name)?'👑 ':'')+nice(i,v)))
       if(p.grids?.[i])one.append(drawGrid(document.createElement('pre'),p.grids[i]))
-      if(companion&&admin&&!local.includes(p)){
-        const button=make('button','','Skoru sil')
-        button.setAttribute('aria-label',p.name+', '+name+' skorunu sil')
-        button.onclick=async()=>{
-          if(confirm(p.name+' • '+name+' • '+nice(i,v)+'\n\nBu skor silinsin mi? Sildiğin tabloda herkese görünür. '+(day!==today()?'Geçmiş güne yeniden skor girilemez, yeri boş kalır.':(p.me?'Sonra':'Arkadaşın')+' doğrusunu yeniden girebilir'+(p.me?'sin.':'.')))&&await sync({action:'void',target:p.name,game:games[i].id}))notice('Skor silindi.')
-        }
-        one.append(button)
-      }
       box.append(one)
     }
+    if(boss)box.append(Object.assign(make('button','','Skorları yönet'),{onclick:()=>manageBox(i)}))
     if(hidden(i))box.append(make('p','','Arkadaşlarının skorunu görmek için önce kendi sonucunu gir.'))
   })
-  // What the owner removed, for everyone to see.
+  // What the admin did, for everyone to see.
   $('voids').replaceChildren(...voids.flatMap(x=>{
     const i=games.findIndex(g=>g.id===x.game)
-    return i<0?[]:[make('p','','🗑 '+x.name+', '+games[i][0]+(x.score?': '+nice(i,x.score):'')+' skorunu yönetici '+x.by+' sildi.')]
+    if(i<0)return []
+    const what=x.name+', '+games[i][0], old=x.score?nice(i,x.score):''
+    return [make('p','',x.kind==='added'?'✏️ '+what+' skorunu admin ekledi.':x.kind==='changed'?'✏️ '+what+' skorunu admin düzeltti.'+(old?' Eskisi: '+old:''):'🗑 '+what+(old?': '+old:'')+' skorunu admin sildi.')]
   }))
   $('unfold').textContent=allOpen?'Kareler ▴':'Kareler ▾'
   $('unfold').setAttribute('aria-pressed',allOpen)
@@ -756,7 +774,7 @@ function drawIdeas(){
       open.onclick=()=>suggestBox(idea.title)
     }
     row.append(about,open)
-    if(idea.url&&admin){
+    if(idea.url&&boss){
       const adopt=Object.assign(document.createElement('button'),{textContent:'Yine de ekle'})
       adopt.setAttribute('aria-label',idea.title+' oyununu gruba ekle')
       adopt.onclick=async()=>{
@@ -766,7 +784,7 @@ function drawIdeas(){
       }
       row.append(adopt)
     }
-    if(idea.mine||admin){
+    if(idea.mine||boss){
       const remove=Object.assign(document.createElement('button'),{textContent:'Sil'})
       remove.setAttribute('aria-label',idea.title+' önerisini sil')
       remove.onclick=async()=>{
@@ -853,6 +871,7 @@ $('modal').onclose=()=>{
 function play(i){
   const [name,url]=games[i]
   openBox(name,'<a href="'+url+'" target="_blank" rel="noopener noreferrer">Kendi sitesinde aç ↗</a> <button id="add">Sonuç ekle</button><iframe sandbox="allow-scripts allow-same-origin allow-forms" title="'+name+'" allow="clipboard-write; web-share" src="'+url+'"></iframe>')
+  $('add').hidden=boss
   $('add').onclick=()=>me?edit(i):profile(()=>edit(i))
 }
 const signOutHtml='<p id="who"></p><button id="signOut">Çıkış yap</button> <button id="newPass">Şifre değiştir</button> <button id="resetPass" hidden>Arkadaşının şifresini sıfırla</button>'
@@ -861,7 +880,7 @@ function accountButtons(){
   $('signOut').onclick=signOut
   $('newPass').onclick=passwordBox
   $('resetPass').hidden=!localStorage.accountAdmin
-  $('resetPass').onclick=resetBox
+  $('resetPass').onclick=()=>resetBox()
 }
 function accountForm(work){
   const button=$('content').querySelector('form button.dark')
@@ -882,8 +901,80 @@ function passwordBox(){
     notice('Şifren değişti. Diğer cihazlarda yeniden giriş yap.')
   })
 }
-function resetBox(){
+async function eraseGroup(g){
+  if(prompt('“'+g.title+'” grubu bütün skorlarıyla kalıcı olarak silinir, geri alınamaz. Onaylamak için grubun adını yaz.')?.trim()!==g.title)return
+  try{
+    await accountCall('deletegroup',{room:g.room})
+    if(g.room===room)localStorage.removeItem('room')
+    g.room===room?location.replace(location.pathname):adminBox()
+  }catch(e){$('error').textContent=e.message}
+}
+// Every group and every account, for the admin only.
+async function adminBox(){
+  openBox('Admin','<p>Bütün gruplarda bütün yetkiler sende. Oyuncu olarak görünmezsin.</p><h3>Gruplar</h3><div id="allGroups" class="manage">Yükleniyor…</div><h3>Kullanıcılar</h3><div id="allUsers" class="manage"></div><h3>Hesap</h3>'+signOutHtml)
+  accountButtons()
+  $('resetPass').hidden=true
+  const row=(name,about,...buttons)=>{
+    const div=document.createElement('div'), text=document.createElement('span')
+    text.append(Object.assign(document.createElement('strong'),{textContent:name}),Object.assign(document.createElement('small'),{textContent:about}))
+    div.append(text,...buttons.map(([label,work])=>{
+      const b=Object.assign(document.createElement('button'),{type:'button',textContent:label,onclick:work})
+      b.setAttribute('aria-label',name+': '+label)
+      return b
+    }))
+    return div
+  }
+  try{
+    const {groups:rooms,accounts}=await accountCall('overview')
+    localStorage.setItem('clubs-v1',JSON.stringify(rooms.map(({room,title})=>({room,title}))))
+    if(!$('allGroups'))return
+    $('allGroups').replaceChildren(...rooms.map(g=>row(g.title,g.members+' üye',['Aç',()=>g.room===room?$('modal').close():go('#'+g.room)],['Sil',()=>eraseGroup(g)])))
+    $('allUsers').replaceChildren(...accounts.map(a=>row(a.name,a.rooms||'grubu yok',['Şifre',()=>resetBox(a.name)],['Sil',async()=>{
+      if(!confirm(a.name+' hesabı silinsin mi? Gruplardan çıkar, skorları tabloda görünmez ve hesap geri gelmez.'))return
+      try{await accountCall('deleteaccount',{name:a.name});if(member)sync();adminBox()}catch(e){$('error').textContent=e.message}
+    }])))
+  }catch(e){$('error').textContent=e.message}
+}
+// One game's results on the shown day: correct, add, remove. Everybody sees in the table that it happened.
+function manageBox(i){
+  openBox(games[i][0]+' skorları','<p id="where"></p><div id="allScores" class="manage"></div>'+settingsHtml(i))
+  $('where').textContent=title+' • '+label()
+  for(const p of players){
+    const v=p.scores[i], div=document.createElement('div'), text=document.createElement('span'), put=document.createElement('button')
+    text.append(Object.assign(document.createElement('strong'),{textContent:p.name}),Object.assign(document.createElement('small'),{textContent:v?nice(i,v):'skor yok'}))
+    put.textContent=v?'Düzelt':'Ekle'
+    put.setAttribute('aria-label',p.name+': '+put.textContent)
+    put.onclick=()=>correctBox(i,p)
+    div.append(text,put)
+    if(v){
+      const drop=Object.assign(document.createElement('button'),{textContent:'Sil'})
+      drop.setAttribute('aria-label',p.name+': Sil')
+      drop.onclick=async()=>{
+        if(confirm(p.name+' • '+games[i][0]+' • '+nice(i,v)+'\n\nBu skor silinsin mi? Silindiği tabloda herkese görünür. '+(day!==today()?'Oyuncu geçmiş güne yeniden giremez, gerekirse sen eklersin.':'Oyuncu doğrusunu yeniden girebilir.'))
+          &&await sync({action:'void',target:p.name,game:games[i].id})){manageBox(i);notice('Skor silindi.')}
+      }
+      div.append(drop)
+    }
+    $('allScores').append(div)
+  }
+  bindSettings(i)
+}
+function correctBox(i,p){
+  openBox(p.name+' • '+games[i][0],'<form novalidate><p id="where"></p><label>Doğru skor veya paylaşım metni<textarea id="right" rows="3" placeholder="'+(i<2?'4/6':i===2||i===3?'3500 m':i<builtin?'87':'4/6 veya 1250')+'" autofocus></textarea></label><pre class="grid"></pre><button class="dark">Kaydet</button> <button type="button" id="back">Geri dön</button></form>')
+  $('where').textContent=label()+' • Şu an: '+(p.scores[i]?nice(i,p.scores[i]):'skor yok')
+  const read=()=>{const text=$('right').value.trim();return cleanScore(i,text)||cleanScore(i,parse(i,text))}
+  $('right').oninput=()=>{$('error').textContent='';drawGrid($('content').querySelector('.grid'),gridIn(i,$('right').value,read()))}
+  $('back').onclick=()=>manageBox(i)
+  $('content').querySelector('form').onsubmit=async e=>{
+    e.preventDefault()
+    const score=read()
+    if(!score){$('error').textContent='Bu metinde skor bulamadım.';return}
+    if(confirm(p.name+' • '+games[i][0]+' • '+nice(i,score)+' olarak kaydedilsin mi? Değişiklik tabloda herkese görünür.')&&await sync({action:'set',target:p.name,game:games[i].id,score,grid:gridIn(i,$('right').value,score)})){manageBox(i);notice('Skor kaydedildi.')}
+  }
+}
+function resetBox(name){
   openBox('Şifre sıfırla','<form><p>Arkadaşına geçici bir şifre verirsin. Açık olduğu bütün cihazlardan çıkar.</p><label>Kullanıcı adı<input id="target" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="24" required autofocus></label><button class="dark">Şifreyi sıfırla</button></form>')
+  if(typeof name==='string')$('target').value=name
   accountForm(async()=>{
     const name=$('target').value.trim()
     const temporary=Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>'abcdefghjkmnpqrstuvwxyz234567892'[b%32]).join('')
@@ -913,6 +1004,7 @@ function clubBox(after){
 }
 function profile(after){
   if(companion&&!signedIn)return authBox()
+  if(asAdmin().boss)return adminBox()
   if(companion&&!member)return clubBox(after)
   if(!member&&route&&!invitation)return groups()
   const creating=!member&&!invitation
@@ -1087,7 +1179,7 @@ function parse(i,value){
   return depth?depth[0].trim():/^\d+(?:[.,]\d+)*(?:\s*(?:puan|points?))?$/i.test(value.trim())?value.trim():''
 }
 // Who wins and removing the game, for whoever added it and the group's owner.
-const settingsHtml=i=>i>=builtin&&(games[i].mine||admin)?'<details><summary>Oyun ayarları</summary><label>Kim kazanır?<select id="lower"><option value="" hidden>İlk sonuçla belli olur</option><option value="1">En az olan (deneme, hamle, süre)</option><option value="0">En çok olan (puan)</option></select></label><button type="button" id="teach">Sonucu yanlış okuyor, örnekle öğret</button><button type="button" id="drop">Oyunu gruptan çıkar</button></details>':''
+const settingsHtml=i=>i>=builtin&&(games[i].mine||boss)?'<details><summary>Oyun ayarları</summary><label>Kim kazanır?<select id="lower"><option value="" hidden>İlk sonuçla belli olur</option><option value="1">En az olan (deneme, hamle, süre)</option><option value="0">En çok olan (puan)</option></select></label><button type="button" id="teach">Sonucu yanlış okuyor, örnekle öğret</button><button type="button" id="drop">Oyunu gruptan çıkar</button></details>':''
 function bindSettings(i){
   if(!$('lower'))return
   const id=games[i].id
@@ -1138,8 +1230,8 @@ function edit(i,pending='',rows=''){
     drawGrid($('content').querySelector('.grid'),grid&&cleanScore(i,$('score').value+(depthOnly?' m':''))===gridScore?grid:'')
   }
   openBox(games[i][0]+' sonucu','<form>'+(depthOnly?'':'<label>Paylaşım metnini yapıştır<textarea id="paste" rows="3" placeholder="Oyundan kopyaladığın metin"></textarea></label>')+'<label>'+(depthOnly?'Kaç metre?':'Sonuç')+(i<2?'<select id="score" required><option value="">Deneme sayısı</option>'+[1,2,3,4,5,6,'X'].map(n=>'<option>'+n+'/6</option>').join('')+'</select>':depthOnly?'<input id="score" required maxlength="8" inputmode="numeric" autocomplete="off" placeholder="350" autofocus>':'<input id="score" required  '+(i>3&&!custom?'inputmode="numeric" ':'')+'placeholder="Örneğin '+(custom?'4/6 veya 1250':i===4?412:i===5?87:375)+'">')+'</label><p>'+(depthOnly?'Oyun sonunda indiğin derinliği yaz. 1 puan = 10 m. WhatsApp’a gönderdiğin Nadidle mesajını da buraya yapıştırabilirsin.':i===4?'Beş turun toplam puanını yaz (en fazla 500) veya metni yapıştır. Metinle renkli kareler de görünür.':i===5?'Kaç blok kazdığını yaz veya metni yapıştır. Metinle renkli kareler de görünür.':i===2?'Oyundaki puanını yaz veya metni yapıştır. Tabloda metre olarak görünür: 1 puan = 10 m.':custom?'Metni yapıştır, sonuç kendiliğinden okunur. Okunmazsa elle yaz: 4/6, X/6, 1250 gibi.':'Metni yapıştırırsan renkli kareler de tabloda görünür.')+'</p><pre class="grid"></pre><button class="dark">Kaydet</button></form>'+settingsHtml(i))
-  const wrong=me&&voids.findLast(x=>x.game===games[i].id&&x.name===me.name)
-  if(wrong)$('content').querySelector('form').prepend(Object.assign(document.createElement('p'),{textContent:'Yönetici önceki skorunu ('+nice(i,wrong.score)+') sildi. Doğrusunu gir.'}))
+  const wrong=me&&voids.findLast(x=>x.game===games[i].id&&x.name===me.name&&x.kind!=='added')
+  if(wrong)$('content').querySelector('form').prepend(Object.assign(document.createElement('p'),{textContent:'Admin önceki skorunu ('+nice(i,wrong.score)+') sildi. Doğrusunu gir.'}))
   bindSettings(i)
   $('score').value=depthOnly?pending.replace(/ m$/,''):pending
   $('score').oninput=preview

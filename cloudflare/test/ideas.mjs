@@ -13,6 +13,7 @@ for(const [t,name] of [[a,'Ada'],[b,'Bora'],[c,'Can'],[z,'Zed']])await post(t,'r
 await post(a,'create',{title:'Deneme'})
 for(const t of [b,c])await post(t,'join',{invite:(await post(a,'invite')).invite})
 const before=(await post(a,'read')).version
+const k=id();await post(k,'register',{name:'Admin',password:'9'.repeat(64)});const boss=(action,p={},code)=>post(k,action,{boss:true,...p},code)
 let r=await post(b,'suggest',{url:'https://example.com/oyun?a=1',title:'  Güzel   Oyun '})
 assert.deepEqual(r.suggestions.map(({id,...s})=>s),[{title:'Güzel Oyun',url:'https://example.com/oyun?a=1',note:'Site açılamadı, oyun otomatik eklenmedi.',by:'Bora',mine:true}])
 assert.notEqual((await post(a,'read',{wait:before})).version,before)
@@ -20,13 +21,13 @@ assert.match(await post(a,'suggest',{url:'https://example.com/oyun?a=1'},409),/z
 r=await post(a,'suggest',{url:'http://www.ornek.org/'});assert.deepEqual([r.suggestions[0].title,r.suggestions[0].by],['ornek.org','Ada'])
 for(const url of ['javascript:alert(1)','data:text/html,x','oyun','https://yerel/','https://ad:sifre@example.com/','https://example.com/'+'a'.repeat(300),5,undefined])await post(b,'suggest',{url},400)
 for(const title of ['a'.repeat(41),'a\u202eb',7])await post(b,'suggest',{url:'https://example.com/x',title},400)
-// Outsiders neither read nor write. Members delete their own, the owner any.
+// Outsiders neither read nor write. Members delete their own, the admin any.
 await post(z,'suggest',{url:'https://example.com/z'},403);await post(z,'read',{},403)
 const of=title=>r.suggestions.find(s=>s.title===title).id
 await post(z,'unsuggest',{id:of('ornek.org')},409);await post(b,'unsuggest',{id:of('ornek.org')},409);await post(c,'unsuggest',{id:of('Güzel Oyun')},409)
 assert.equal((await post(b,'unsuggest',{id:of('Güzel Oyun')})).suggestions.length,1)
 await post(c,'suggest',{url:'https://example.com/can',title:'Can’ın oyunu'});r=await post(a,'read')
-r=await post(a,'unsuggest',{id:of('Can’ın oyunu')});assert.equal(r.suggestions.length,1)
+await post(a,'unsuggest',{id:of('Can’ın oyunu')},409);r=await boss('unsuggest',{id:of('Can’ın oyunu')});assert.equal(r.suggestions.length,1)
 for(let i=0;i<49;i++)await post(c,'suggest',{url:'https://example.com/'+i})
 assert.match(await post(c,'suggest',{url:'https://example.com/son'},409),/en fazla 50/)
 r=await post(c,'read');await Promise.all(r.suggestions.filter(s=>s.mine).map(s=>post(c,'unsuggest',{id:s.id})))
@@ -58,8 +59,9 @@ try{
  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
  if(process.env.SHOTS){await p.waitForTimeout(3700);await p.screenshot({path:process.env.SHOTS+'/30-oneri.png',fullPage:true});await p.click('#suggest');await p.waitForTimeout(150);await p.screenshot({path:process.env.SHOTS+'/31-oneri-kutu.png'});await p.click('#close')}
  await p.click('#tabStats');assert.equal(await p.isVisible('#ideas'),false)
- // The owner may delete everyone's.
- const o=await open({viewport:{width:1280,height:850}},a,'Ada');await o.waitForSelector('.idea:has-text("Bora önerdi")');assert.equal(await o.locator('.idea button:text-is("Sil")').count(),2)
+ // The founder may delete only their own, the admin everyone's.
+ const o=await open({viewport:{width:1280,height:850}},a,'Ada');await o.waitForSelector('.idea:has-text("Bora önerdi")');assert.equal(await o.locator('.idea:has-text("Bora önerdi") button:text-is("Sil")').count(),0)
+ const chief=await open({viewport:{width:1280,height:850}},k,'Admin');await chief.waitForSelector('.idea:has-text("Bora önerdi")');await chief.waitForFunction(()=>boss);assert.equal(await chief.locator('.idea button:text-is("Sil")').count(),2)
  assert.deepEqual(errors,[])
  console.log('OK suggestion section: add, wrong input, text only, delete, phone width')
 }finally{await browser.close()}

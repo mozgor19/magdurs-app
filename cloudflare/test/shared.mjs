@@ -28,7 +28,7 @@ for(const score of ['3/6',''])await post({action:'save',room:g2,token:u,game:0,s
 assert.deepEqual(await mine(g1),['2/6',rows,'500 m'])
 await post({action:'create',room:g3,token:u,title:'Üç'});assert.deepEqual(await mine(g3),['2/6',rows,'500 m'])
 // After removal from a group nothing more is written there.
-await post({action:'remove',room:g2,token:w,target:'Gezgin'})
+const chief=id();await post({action:'register',token:chief,name:'Admin',password:p1});await post({action:'remove',room:g2,token:chief,boss:true,target:'Gezgin'})
 await post({action:'save',room:g2,token:u,game:1,score:'4/6'},403)
 await post({action:'save',room:g1,token:u,game:1,score:'5/6'})
 assert.equal((await post({action:'read',room:g3,token:u})).players[0].scores[1],'5/6')

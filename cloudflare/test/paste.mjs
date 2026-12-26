@@ -3,14 +3,14 @@ import {chromium,devices} from 'playwright'
 import {randomBytes} from 'node:crypto'
 import assert from 'node:assert/strict'
 const base=process.env.BASE||'http://127.0.0.1:8787'
-const id=()=>randomBytes(16).toString('hex'), day=new Date(Date.now()+10800000).toISOString().slice(0,10), room=id(),a=id(),b=id()
+const id=()=>randomBytes(16).toString('hex'), day=new Date(Date.now()+10800000).toISOString().slice(0,10), room=id(),a=id(),b=id(),k=id()
 async function post(token,action,p={}){
- const res=await fetch(base+'/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room,token,action,day,...(action==='suggest'&&p.url?{result:'3/6'}:{}),...p})})
+ const res=await fetch(base+'/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room,token,action,day,...(token===k?{boss:true}:{}),...(action==='suggest'&&p.url?{result:'3/6'}:{}),...p})})
  const r=await res.json();assert.equal(res.status,200,JSON.stringify([action,r]));return r
 }
-for(const [t,name] of [[a,'Ada'],[b,'Bora']])await post(t,'register',{name,password:'1'.repeat(64)})
+for(const [t,name] of [[a,'Ada'],[b,'Bora'],[k,'Admin']])await post(t,'register',{name,password:'1'.repeat(64)})
 await post(a,'create',{title:'Deneme'});await post(b,'join',{invite:(await post(a,'invite')).invite})
-let r=await post(a,'suggest',{url:'https://vexle.org/',title:'Vexle'});if(r.suggestions.length)r=await post(a,'adopt',{id:r.suggestions[0].id})
+let r=await post(a,'suggest',{url:'https://vexle.org/',title:'Vexle'});if(r.suggestions.length)r=await post(k,'adopt',{id:r.suggestions[0].id})
 const vexle=r.games[0].id;assert.equal(r.games[0].title,'Vexle')
 const rows='🟥🟥🟥🟥\n🟩🟨🟨🟩\n🟥🟥🟥🟥', draw='Vexle Daily Draw #196\nF 20%\n'+rows+'\nhttps://vexle.org', guess='Vexle #196 · 12 Aralık 3/6\n🟩⬛🟨⬛\n🟩🟩🟨⬛\n🟩🟩🟩🟩\nvexle.org'
 const browser=await chromium.launch(), errors=[]
@@ -55,7 +55,7 @@ try{
  await p.fill('#answer','4/5');await p.selectOption('#wins','0')
  if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/71-ornek.png'})
  await p.click('form button.dark');await p.waitForSelector('#modal',{state:'hidden'})
- r=await post(a,'read');const idea=r.suggestions.find(x=>x.url.includes('ornek'));r=await post(a,'adopt',{id:idea.id});const made=r.games[1]
+ r=await post(a,'read');const idea=r.suggestions.find(x=>x.url.includes('ornek'));r=await post(k,'adopt',{id:idea.id});const made=r.games[1]
  assert.deepEqual([made.lower,made.rule],[0,{k:'count',e:'💚',n:0,c:1}]);assert(!JSON.stringify(r.games).includes('4/5'))
  await p.reload();await p.waitForFunction(()=>games.length===8);for(const [text,out] of [[chess('💚💚🖤🖤🖤 Nice'),'2/5'],[chess('💚💚💚💚💚 Perfect! 🎉','Queen 7 Trap'),'5/5'],[chess('🖤🖤🖤🖤🖤'),'0/5'],['Chess bugün güzeldi 12','']])assert.equal(await p.evaluate(t=>cleanScore(7,parse(7,t)),text),out)
  assert.equal(await p.evaluate(t=>gridIn(7,t,'4/5').split('\n').length,chess('💚💚💚💚🖤 Awesome!')),8)

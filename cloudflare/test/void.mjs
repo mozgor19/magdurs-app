@@ -15,25 +15,23 @@ await post(b,'create',{room:own,title:'Kendi'})
 const save=(t,game,score,code,where=room)=>post(t,'save',{room:where,game,score},code)
 const of=(r,name,game=0)=>r.players.find(p=>p.name===name).scores[game]
 await save(b,0,'5/6');await save(a,0,'4/6')
-// Bora owns a group too. Removing there does not touch this one, and the friends' table stays as it was.
-await post(b,'void',{room:own,target:'Bora',game:0});await save(b,0,'1/6',200,own)
-assert.equal(of(await post(a,'read'),'Bora'),'5/6');assert.deepEqual((await post(a,'read')).voids,[]);await save(b,0,'1/6',409)
-assert.equal(of(await post(b,'read',{room:own}),'Bora'),'1/6')
-// Only the owner of this group, only an existing result, only a member.
-for(const t of [b,c])await post(t,'void',{target:'Ada',game:0},409);await post(z,'void',{target:'Bora',game:0},409)
-await post(a,'void',{target:'Can',game:0},409);await post(a,'void',{target:'Yok',game:0},409);await post(a,'void',{target:'Bora',game:7},400)
+const k=id();await post(k,'register',{name:'Admin',password:'9'.repeat(64)});const boss=(action,p={},code)=>post(k,action,{boss:true,...p},code)
+// The founder has no such right any more, neither has a member or a stranger, whatever they claim to be.
+for(const t of [a,b,c])for(const claim of [{},{boss:true}])await post(t,'void',{target:'Bora',game:0,...claim},409);await post(z,'void',{target:'Bora',game:0},409);await post(k,'void',{target:'Bora',game:0},409)
+await boss('void',{target:'Can',game:0},409);await boss('void',{target:'Yok',game:0},409);await boss('void',{target:'Bora',game:7},400)
 const before=(await post(c,'read')).version
-let r=await post(a,'void',{target:'Bora',game:0});assert.deepEqual(r.voids,[{game:0,name:'Bora',by:'Ada',score:'5/6'}]);assert.equal(of(r,'Bora'),'');assert.notEqual(r.version,before)
-await post(a,'void',{target:'Bora',game:0},409)
+let r=await boss('void',{target:'Bora',game:0});assert.deepEqual(r.voids,[{game:0,name:'Bora',by:'',kind:'removed',score:'5/6'}]);assert.equal(of(r,'Bora'),'');assert.notEqual(r.version,before)
+await boss('void',{target:'Bora',game:0},409)
+// Removed in every group of the player, as it was entered in every group.
+assert.equal(of(await post(b,'read',{room:own}),'Bora'),'')
 // Can has not played: he learns that it happened, not the value. Bora is locked out of the others again.
-assert.deepEqual((await post(c,'read',{wait:before})).voids,[{game:0,name:'Bora',by:'Ada',score:''}])
+assert.deepEqual((await post(c,'read',{wait:before})).voids,[{game:0,name:'Bora',by:'',kind:'removed',score:''}])
 r=await post(b,'read');assert.equal(r.voids[0].score,'5/6');assert.equal(of(r,'Ada'),'')
-// One new entry, final again, and it does not reach the other group.
-await save(b,0,'4/6');await save(b,0,'3/6',409);await save(b,0,'',409);assert.equal(of(await post(b,'read',{room:own}),'Bora'),'1/6')
+// One new entry, final again.
+await save(b,0,'4/6');await save(b,0,'3/6',409);await save(b,0,'',409);assert.equal(of(await post(b,'read',{room:own}),'Bora'),'4/6')
 assert.equal((await post(a,'stats')).players.find(p=>p.name==='Bora').all[0].average,4)
-// Leaving and returning brings back this group's own result.
 await post(b,'logout');await enter(b);assert.equal(of(await post(b,'read'),'Bora'),'4/6');await save(b,0,'2/6',409)
-console.log('OK remove: owner only, this group only, trace, lock, one new entry')
+console.log('OK remove: admin only, every group of the player, trace, lock, one new entry')
 
 const browser=await chromium.launch(), errors=[]
 try{
@@ -45,9 +43,10 @@ try{
   await p.goto(base);await p.waitForSelector('#tabs:visible');return p
  }
  await post(a,'save',{game:2,score:'900 m',grid:'🐟🦑🏮⬛🦑🤡🫧'});await post(b,'save',{game:2,score:'7000 m',grid:'🐟🦑🏮⬛🦑🤡🫧'})
- const o=await open(devices['iPhone 13'],a,'Ada');await o.click('#tabTable');const row=(p,name)=>p.locator('#rows tr[data-game="'+name+'"]')
- await row(o,'Krillion').locator('button').click();assert.equal(await o.locator('.details button').count(),2)
- await o.click('.details button[aria-label="Bora, Krillion skorunu sil"]');await o.waitForSelector('#voids:has-text("Bora, Krillion: 7000 m skorunu yönetici Ada sildi")')
+ const f=await open(devices['iPhone 13'],a,'Ada');await f.click('#tabTable');await f.locator('#rows tr[data-game="Krillion"] button').click();await f.waitForSelector('.details');assert.equal(await f.locator('.details button').count(),0)
+ const o=await open(devices['iPhone 13'],k,'Admin');await o.click('#tabTable');const row=(p,name)=>p.locator('#rows tr[data-game="'+name+'"]')
+ await row(o,'Krillion').locator('button').click();await o.click('.details button:text-is("Skorları yönet")')
+ await o.click('button[aria-label="Bora: Sil"]');await o.waitForSelector('#allScores div:has-text("Bora"):has-text("skor yok")');await o.click('#close');await o.waitForSelector('#voids:has-text("Bora, Krillion: 7000 m skorunu admin sildi")')
  assert.match(o.asked,/Bora • Krillion • 7000 m/);assert.match(await row(o,'Krillion').locator('td[data-player=Bora]').innerText(),/silindi/)
  assert(await o.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
  if(process.env.SHOTS){await o.waitForTimeout(3700);await o.screenshot({path:process.env.SHOTS+'/60-silindi.png',fullPage:true})}
@@ -56,7 +55,7 @@ try{
  if(process.env.SHOTS){await p.waitForTimeout(200);await p.screenshot({path:process.env.SHOTS+'/61-yeniden.png'})}
  await p.fill('#score','70');await p.click('form button.dark');await p.click('#sure');await p.waitForSelector('#modal',{state:'hidden'});await p.click('#tabTable')
  await row(p,'Krillion').locator('button').click();await p.waitForSelector('.details');assert.equal(await p.locator('.details button').count(),0);assert.match(await row(p,'Krillion').locator('td.self').innerText(),/700\s+yeniden girdi/)
- const v=await open(devices['iPhone 13'],c,'Can');await v.click('#tabTable');await v.waitForSelector('#voids:has-text("Bora, Krillion skorunu yönetici Ada sildi")');assert(!(await v.textContent('#table')).includes('7000'))
+ const v=await open(devices['iPhone 13'],c,'Can');await v.click('#tabTable');await v.waitForSelector('#voids:has-text("Bora, Krillion skorunu admin sildi")');assert(!(await v.textContent('#table')).includes('7000'))
  // Yesterday can be looked at, not filled in: not by the page, not by a text, not past the page.
  await p.click('#tabPlay');await p.click('#prev');await p.waitForFunction(()=>day!==today()&&me);const yesterday=await p.evaluate(()=>day)
  assert.equal(await p.locator('article button:last-child:disabled:text-is("Girilmedi")').count(),6);assert.equal(await p.isVisible('#quick'),false);assert.match(await p.textContent('#quickBar'),/Geçmiş günlere/)

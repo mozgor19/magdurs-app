@@ -156,11 +156,31 @@ async function accountRequest(data,env,ip){
     ])
     return reply({changed:target.name})
   }
-  const {results}=await q('SELECT r.id AS room,r.title FROM members m JOIN rooms r ON r.id=m.room WHERE m.account=? AND m.revoked=0 ORDER BY r.title',me.id).all()
+  if(action==='overview'||action==='deletegroup'||action==='deleteaccount'){
+    if(!me.admin)return reply('Bu işlem için yetkin yok.',403)
+    if(action==='deletegroup'){
+      requireInput(validId(data.room))
+      if(!await q('DELETE FROM rooms WHERE id=? RETURNING id',data.room).first())return reply('Bu grup bulunamadı.',404)
+    }
+    if(action==='deleteaccount'){
+      const target=await q('SELECT id FROM accounts WHERE slug=? AND slug NOT IN (SELECT slug FROM admins)',loginName(nameOf(data.name))).first('id')
+      if(!target)return reply('Bu kullanıcı bulunamadı.',404)
+      // The results stay stored with the closed membership, the login is gone.
+      await env.DB.batch([q('UPDATE members SET revoked=1 WHERE account=? AND revoked=0',target),q('DELETE FROM accounts WHERE id=?',target)])
+    }
+    const [rooms,accounts]=await env.DB.batch([
+      q('SELECT r.id AS room,r.title,COUNT(m.id) AS members FROM rooms r LEFT JOIN members m ON m.room=r.id AND m.revoked=0 GROUP BY r.id ORDER BY r.title'),
+      q(`SELECT a.name,group_concat(r.title,', ') AS rooms FROM accounts a LEFT JOIN members m ON m.account=a.id AND m.revoked=0 LEFT JOIN rooms r ON r.id=m.room
+        WHERE a.slug NOT IN (SELECT slug FROM admins) GROUP BY a.id ORDER BY a.slug`)
+    ])
+    return reply({groups:rooms.results,accounts:accounts.results.map(a=>({name:a.name,rooms:a.rooms||''}))})
+  }
+  // The admin opens every group.
+  const {results}=me.admin?await q('SELECT id AS room,title FROM rooms ORDER BY title').all():await q('SELECT r.id AS room,r.title FROM members m JOIN rooms r ON r.id=m.room WHERE m.account=? AND m.revoked=0 ORDER BY r.title',me.id).all()
   return reply({name:me.name,rooms:results,admin:!!me.admin})
 }
 async function processRequest(data,env,ip){
-  if(['register','login','signout','account','password','reset'].includes(data.action))return accountRequest(data,env,ip)
+  if(['register','login','signout','account','password','reset','overview','deletegroup','deleteaccount'].includes(data.action))return accountRequest(data,env,ip)
   const {room,token,day,action='read'}=data
   requireInput(validId(room)&&validId(token)&&token!==room&&typeof day==='string'&&/^\d{4}-\d\d-\d\d$/.test(day)
     &&day>=firstDay(env)&&day<=new Date(Date.now()+10800000).toISOString().slice(0,10)
@@ -168,10 +188,13 @@ async function processRequest(data,env,ip){
   const sign=await signer(env)
   const session=await sign('session:'+room+':'+token)
   const q=(sql,...args)=>env.DB.prepare(sql).bind(...args)
-  // session: members from before accounts. The third value finds the signed in account.
-  const actor='SELECT id FROM members WHERE room=? AND revoked=0 AND (session=? OR account=(SELECT account FROM logins WHERE hash=?))'
-  const owner='SELECT owner FROM rooms WHERE id=?'
   const auth=[room,session,await sign('login:'+token)]
+  // The admin stands in for the group's founder in every query, without any lock, but never plays: see the list below.
+  const boss=data.boss===true&&!!await q('SELECT 1 FROM logins l JOIN accounts a ON a.id=l.account JOIN admins d ON d.slug=a.slug WHERE l.hash=?',auth[2]).first(), any=boss?'1':'0'
+  if(boss&&!['read','stats','invite','cancel','remove','void','set','group','tune','drop','suggest','adopt','unsuggest'].includes(action))return reply('Admin hesabı oyuncu değildir, yalnızca yönetir.',403)
+  // session: members from before accounts. The third value finds the signed in account.
+  const actor=boss?"SELECT owner AS id FROM rooms WHERE id=? AND ?<>'' AND ?<>''":'SELECT id FROM members WHERE room=? AND revoked=0 AND (session=? OR account=(SELECT account FROM logins WHERE hash=?))'
+  const founder='SELECT owner FROM rooms WHERE id=?'
   // The sender's place in this group plus, with an account, in all their other groups.
   const everywhere=`SELECT room,id FROM members WHERE revoked=0 AND ((room=? AND id=(${actor}))
     OR account=(SELECT account FROM members WHERE room=? AND id=(${actor})))`
@@ -199,7 +222,7 @@ async function processRequest(data,env,ip){
         FROM scores s JOIN members m ON m.room=s.room AND m.id=s.member AND m.revoked=0
         LEFT JOIN room_games g ON g.room=s.room AND g.game=s.game
         WHERE s.room=? AND (s.game<100 OR g.game IS NOT NULL) AND s.day BETWEEN ? AND ? AND (s.day<? OR EXISTS
-          (SELECT 1 FROM scores own WHERE own.room=s.room AND own.member=? AND own.day=s.day AND own.game=s.game))),
+          (SELECT 1 FROM scores own WHERE own.room=s.room AND own.member=? AND own.day=s.day AND own.game=s.game) OR ${any})),
         b AS (SELECT *,MAX(rank) OVER (PARTITION BY day,game) AS best FROM v)
         SELECT member,game,COUNT(*) AS played,COALESCE(SUM(rank=best),0) AS wins,AVG(amount) AS average,
           SUM(day>=?) AS weekPlayed,COALESCE(SUM(day>=? AND rank=best),0) AS weekWins,AVG(CASE WHEN day>=? THEN amount END) AS weekAverage
@@ -207,7 +230,7 @@ async function processRequest(data,env,ip){
       q('SELECT game FROM room_games WHERE room=?',room)
     ])
     const empty=()=>({wins:0,played:0,average:null}), none=()=>units.map(empty)
-    const list=new Map(members.results.map(m=>[m.id,{name:m.name,me:m.id===me,week:none(),all:none(),
+    const list=new Map(members.results.map(m=>[m.id,{name:m.name,me:!boss&&m.id===me,week:none(),all:none(),
       extra:Object.fromEntries(extras.results.map(g=>[g.game,{week:empty(),all:empty()}]))}]))
     for(const t of totals.results){
       const p=list.get(t.member), all={wins:t.wins,played:t.played,average:t.average}, week={wins:t.weekWins,played:t.weekPlayed,average:t.weekAverage}
@@ -222,11 +245,14 @@ async function processRequest(data,env,ip){
   if(entering){
     account=await q('SELECT a.id,a.name FROM logins l JOIN accounts a ON a.id=l.account WHERE l.hash=?',auth[2]).first()
     if(!account)return signIn()
+    if(await q('SELECT 1 FROM admins d JOIN accounts a ON a.slug=d.slug WHERE a.id=?',account.id).first())return reply('Admin hesabı oyuncu değildir. Bütün grupları üye olmadan açar.',409)
     // Opening an invitation to a group you are already in must not use it up.
     if(action==='join'&&await q(actor,...auth).first())entering=false
   }
   if(entering||action==='rename'){
     const name=entering?account.name:nameOf(data.name), slug=name.toLocaleLowerCase('tr-TR'), id=random(16)
+    // The shown name gives no rights, but nobody should pass for the admin either.
+    if(await q('SELECT 1 FROM admins WHERE slug=?',loginName(name)).first())return reply('Bu ad kullanılamaz.',409)
     if(action==='create'){
       if(!ip)return reply('Bağlantı adresi doğrulanamadı.',503)
       const today=istanbulDay()
@@ -262,10 +288,10 @@ async function processRequest(data,env,ip){
     if(code)extra.invite=code
   }else if(action==='remove'){
     const ok=await q(`UPDATE members SET revoked=1 WHERE room=? AND name=? AND revoked=0
-       AND id<>(${owner}) AND (${actor})=(${owner}) RETURNING id`,room,nameOf(data.target),room,...auth,room).first()
-    if(!ok)return denied()
+       AND ${any} RETURNING id`,room,nameOf(data.target)).first()
+    if(!ok)return reply(boss?'Bu oyuncu grupta yok.':'Bunu yalnızca admin yapabilir.',boss?409:403)
   }else if(action==='logout'){
-    const ok=await q(`UPDATE members SET revoked=1 WHERE room=? AND id=(${actor}) AND id<>(${owner}) RETURNING id`,room,...auth,room).first()
+    const ok=await q(`UPDATE members SET revoked=1 WHERE room=? AND id=(${actor}) AND id<>(${founder}) RETURNING id`,room,...auth,room).first()
     return ok?reply({signedOut:true}):denied()
   }else if(action==='rotate'){
     requireInput(validId(data.nextToken)&&data.nextToken!==token&&data.nextToken!==room)
@@ -297,26 +323,50 @@ async function processRequest(data,env,ip){
       if(added(game))batch.push(q(`UPDATE room_games SET lower=? WHERE game=? AND lower IS NULL AND room IN (SELECT room FROM (${everywhere}))`,lower,game,...everywhereArgs))
       await env.DB.batch(batch)
     }
-  }else if(action==='void'){
-    const {game}=data
+  }else if(action==='group'){
+    if(!boss)return denied()
+    await q('UPDATE rooms SET title=?,version=version+1 WHERE id=?',nameOf(data.title),room).run()
+  }else if(action==='void'||action==='set'){
+    // Only the admin takes a result away, corrects it or adds a missing one, on any day. Everybody sees that it happened.
+    const {game}=data, target=nameOf(data.target)
     requireInput(added(game)||Number.isInteger(game)&&game>=0&&game<units.length)
-    // The group's owner removes a wrong result, in this group only. Everybody sees that it happened.
-    const wrong=`room=? AND day=? AND game=? AND member=(SELECT id FROM members WHERE room=? AND name=? AND revoked=0) AND (${actor})=(${owner})`
-    const args=[room,day,game,room,nameOf(data.target),...auth,room]
-    const [gone]=await env.DB.batch([
-      q(`INSERT INTO voids(room,member,day,game,value,outof,owner) SELECT room,member,day,game,value,outof,(${actor}) FROM scores WHERE ${wrong} RETURNING id`,...auth,...args),
-      q(`DELETE FROM scores WHERE ${wrong}`,...args)
-    ])
-    if(!gone.results.length)return reply('Bu skor silinemedi. Yalnızca grup yöneticisi silebilir, skor zaten silinmiş de olabilir.',409)
+    if(!boss)return reply('Bunu yalnızca admin yapabilir.',409)
+    if(!await q('SELECT 1 FROM members WHERE room=? AND name=? AND revoked=0',room,target).first())return reply('Bu oyuncu grupta yok.',409)
+    // Results count in every group of the player, so the correction does too.
+    const all=live=>`SELECT room,id FROM members WHERE (${live?'revoked=0':'1'}) AND (room=? AND name=? AND revoked=0 OR account=(SELECT account FROM members WHERE room=? AND name=? AND revoked=0))`
+    const whose=[room,target,room,target]
+    if(action==='void'){
+      const [gone]=await env.DB.batch([
+        q(`INSERT INTO voids(room,member,day,game,value,outof,owner) SELECT room,member,day,game,value,outof,'admin' FROM scores WHERE day=? AND game=? AND (room,member) IN (${all()}) RETURNING id`,day,game,...whose),
+        q(`DELETE FROM scores WHERE day=? AND game=? AND (room,member) IN (${all()})`,day,game,...whose)
+      ])
+      if(!gone.results.length)return reply('Bu skor zaten yok.',409)
+    }else{
+      const {value,outof,lower}=added(game)?resultOf(data.score):{value:valueOf(game,data.score),outof:null}
+      const grid=added(game)?rowsOf(data.grid):gridOf(game,data.score,data.grid)
+      const where=all(true)+(added(game)?' AND room IN (SELECT room FROM room_games WHERE game=?)':''), args=added(game)?[...whose,game]:whose
+      if(added(game)&&!await q('SELECT 1 FROM room_games WHERE room=? AND game=?',room,game).first())return reply('Bu oyun artık grupta yok. Sayfayı yenile.',409)
+      const batch=[
+        q(`INSERT INTO voids(room,member,day,game,value,outof,owner,kind) SELECT room,member,day,game,value,outof,'admin','changed' FROM scores
+          WHERE day=? AND game=? AND (value<>? OR outof IS NOT ?) AND (room,member) IN (${where})`,day,game,value,outof,...args),
+        q(`INSERT INTO voids(room,member,day,game,value,outof,owner,kind) SELECT t.room,t.id,?,?,?,?,'admin','added' FROM (${where}) t
+          WHERE NOT EXISTS (SELECT 1 FROM scores s WHERE s.room=t.room AND s.member=t.id AND s.day=? AND s.game=?)`,day,game,value,outof,...args,day,game),
+        q(`INSERT INTO scores(room,member,day,game,value,grid,outof) SELECT room,id,?,?,?,?,? FROM (${where}) WHERE true
+          ON CONFLICT(room,member,day,game) DO UPDATE SET value=excluded.value,grid=excluded.grid,outof=excluded.outof`,day,game,value,grid,outof,...args)
+      ]
+      if(added(game))batch.push(q(`UPDATE room_games SET lower=? WHERE game=? AND lower IS NULL AND room IN (SELECT room FROM (${where}))`,lower,game,...args))
+      await env.DB.batch(batch)
+    }
   }else if(action==='suggest'||action==='adopt'){
     const me=await q(actor,...auth).first('id')
     if(!me)return denied()
     // A link is opened and, when a game lives there, the game joins the group at once. A name alone stays a suggestion.
     let raw=data, from=null
     if(action==='adopt'){
-      // The owner overrules the check for a suggestion that is already on the list.
+      // The admin overrules the check for a suggestion that is already on the list.
       requireInput(validId(data.id))
-      from=await q(`SELECT id,title,url,member,rule,lower FROM suggestions WHERE id=? AND room=? AND (${actor})=(${owner})`,data.id,room,...auth,room).first()
+      if(!boss)return reply('Bunu yalnızca admin yapabilir.',409)
+      from=await q(`SELECT id,title,url,member,rule,lower,boss FROM suggestions WHERE id=? AND room=?`,data.id,room).first()
       if(!from?.url)return reply('Bu öneri eklenemedi. Sayfayı yenile.',409)
       raw=from
     }
@@ -353,9 +403,9 @@ async function processRequest(data,env,ip){
       const [,made]=await env.DB.batch([
         q(`INSERT INTO games(id,site,url,lang,topic) SELECT COALESCE(MAX(id),99)+1,?,?,?,? FROM games WHERE true
           ON CONFLICT(site) DO UPDATE SET topic=excluded.topic WHERE games.topic=''`,site,url.href,page?.lang||'',page?.topic||topicOf(title)),
-        q(`INSERT INTO room_games(room,game,member,title,lower,rule) SELECT ?,id,?,?,?,? FROM games
+        q(`INSERT INTO room_games(room,game,member,title,lower,rule,boss) SELECT ?,id,?,?,?,?,? FROM games
           WHERE site=? AND (SELECT COUNT(*) FROM room_games WHERE room=?)<30 ON CONFLICT(room,game) DO NOTHING RETURNING game`,
-          room,from?.member||me,title,lower??(smallest.test(site)?1:null),rule,site,room),
+          room,from?.member||me,title,lower??(smallest.test(site)?1:null),rule,from?from.boss:+boss,site,room),
         // The wish it fulfils leaves the list.
         q(`DELETE FROM suggestions WHERE room=? AND (id=? OR url=? OR url IS NULL AND lower(title)=lower(?))
           AND EXISTS (SELECT 1 FROM room_games r JOIN games g ON g.id=r.game WHERE r.room=? AND g.site=?)`,room,from?.id||'',url.href,title,room,site)
@@ -365,24 +415,24 @@ async function processRequest(data,env,ip){
     }else{
       if(!url&&(await q('SELECT title FROM suggestions WHERE room=?',room).all()).results.some(x=>x.title.toLocaleLowerCase('tr-TR')===title.toLocaleLowerCase('tr-TR')))
         return reply('Bu oyun zaten önerilmiş.',409)
-      const made=await q(`INSERT INTO suggestions(id,room,member,title,url,note,rule,lower) SELECT ?,?,?,?,?,?,?,?
+      const made=await q(`INSERT INTO suggestions(id,room,member,title,url,note,rule,lower,boss) SELECT ?,?,?,?,?,?,?,?,?
         WHERE (SELECT COUNT(*) FROM suggestions WHERE room=?)<50 ON CONFLICT(room,url) DO NOTHING RETURNING id`,
-        random(16),room,me,title,url?.href||null,note,rule,lower,room).first()
+        random(16),room,me,title,url?.href||null,note,rule,lower,+boss,room).first()
       if(!made)return reply('Grupta en fazla 50 öneri olabilir. Önce eskilerden sil.',409)
       extra.outcome={note:note||''}
     }
   }else if(action==='tune'||action==='drop'){
-    // Whoever added the game, or the group's owner. Dropped results stay stored and return with the game.
+    // Whoever added the game, or the admin. Dropped results stay stored and return with the game.
     requireInput(added(data.game)&&(action==='drop'||data.lower===0||data.lower===1||data.lower===undefined&&data.rule!==undefined))
-    const allowed=`room=? AND game=? AND (member=(${actor}) OR (${actor})=(${owner}))`, args=[room,data.game,...auth,...auth,room]
+    const allowed=`room=? AND game=? AND (member=(${actor}) AND boss=0 OR ${any})`, args=[room,data.game,...auth]
     const done=action==='drop'?await q(`DELETE FROM room_games WHERE ${allowed} RETURNING game`,...args).first()
       :await q(`UPDATE room_games SET lower=COALESCE(?,lower),rule=CASE WHEN ? THEN ? ELSE rule END WHERE ${allowed} RETURNING game`,data.lower??null,data.rule===undefined?0:1,ruleOf(data.rule),...args).first()
-    if(!done)return reply('Bunu yalnızca oyunu ekleyen veya grup yöneticisi yapabilir.',409)
+    if(!done)return reply('Bunu yalnızca oyunu ekleyen veya admin yapabilir.',409)
   }else if(action==='unsuggest'){
     requireInput(validId(data.id))
-    // Your own suggestion, or any of them for the group's owner.
-    const gone=await q(`DELETE FROM suggestions WHERE id=? AND room=? AND (member=(${actor}) OR (${actor})=(${owner})) RETURNING id`,
-      data.id,room,...auth,...auth,room).first()
+    // Your own suggestion, or any of them for the admin.
+    const gone=await q(`DELETE FROM suggestions WHERE id=? AND room=? AND (member=(${actor}) AND boss=0 OR ${any}) RETURNING id`,
+      data.id,room,...auth).first()
     if(!gone)return reply('Bu öneri silinemedi. Sayfayı yenile.',409)
   }else if(action!=='read')return invalid()
 
@@ -394,8 +444,8 @@ async function processRequest(data,env,ip){
   }
   // One consistent snapshot. For a game the reader has not entered, others show only that they played.
   // Today a friend's result shows after your own. A past day takes no results any more, so there is nothing left to give away.
-  const shown=day<istanbulDay()&&!env.OPEN_DAYS?'1':'own.game IS NOT NULL'
-  const [{results},{results:ideas},{results:own},{results:removed}]=await env.DB.batch([q(`SELECT r.title,r.version,r.owner=a.id AS admin,m.id,m.name,
+  const shown=boss||day<istanbulDay()&&!env.OPEN_DAYS?'1':'own.game IS NOT NULL'
+  const [{results},{results:ideas},{results:own},{results:removed}]=await env.DB.batch([q(`SELECT r.title,r.version,r.owner=a.id AS admin,(SELECT name FROM members WHERE room=r.id AND id=r.owner) AS founder,m.id,m.name,
       m.id=a.id AS me,s.game,
       CASE WHEN ${shown} THEN s.value END AS value,CASE WHEN ${shown} THEN s.grid END AS grid,
       CASE WHEN ${shown} THEN s.outof END AS outof
@@ -405,21 +455,27 @@ async function processRequest(data,env,ip){
     LEFT JOIN scores own ON own.room=a.room AND own.member=a.id AND own.day=s.day AND own.game=s.game
     WHERE a.room=? AND a.id=(${actor})
     ORDER BY me DESC,m.slug,s.game`,day,room,...auth),
-    q(`SELECT s.id,s.title,s.url,s.note,m.name,s.member=(${actor}) AS mine FROM suggestions s
+    q(`SELECT s.id,s.title,s.url,s.note,s.boss,m.name,s.member=(${actor}) AS mine FROM suggestions s
       JOIN members m ON m.room=s.room AND m.id=s.member WHERE s.room=? ORDER BY s.created DESC,s.rowid DESC`,...auth,room),
-    q(`SELECT r.game,r.title,r.lower,r.rule,g.url,g.lang,g.topic,m.name,r.member=(${actor}) AS mine FROM room_games r JOIN games g ON g.id=r.game
+    q(`SELECT r.game,r.title,r.lower,r.rule,g.url,g.lang,g.topic,r.boss,m.name,r.member=(${actor}) AS mine FROM room_games r JOIN games g ON g.id=r.game
       JOIN members m ON m.room=r.room AND m.id=r.member WHERE r.room=? ORDER BY r.created,r.rowid`,...auth,room),
     // The removed value follows the same lock as the results.
-    q(`SELECT v.game,m.name,o.name AS by,CASE WHEN v.member=a.id OR ${shown} THEN v.value END AS value,v.outof
+    q(`SELECT v.game,v.kind,m.name,o.name AS by,CASE WHEN v.member=a.id OR ${shown} THEN v.value END AS value,v.outof
       FROM members a JOIN voids v ON v.room=a.room AND v.day=?
-      JOIN members m ON m.room=v.room AND m.id=v.member AND m.revoked=0 JOIN members o ON o.room=v.room AND o.id=v.owner
+      JOIN members m ON m.room=v.room AND m.id=v.member AND m.revoked=0 LEFT JOIN members o ON o.room=v.room AND o.id=v.owner
       LEFT JOIN scores own ON own.room=a.room AND own.member=a.id AND own.day=v.day AND own.game=v.game
       WHERE a.room=? AND a.id=(${actor}) ORDER BY v.id`,day,room,...auth)
   ])
-  if(!results.length)return denied()
+  if(!results.length){
+    // A group whose last member is gone still opens for the admin.
+    const left=boss&&await q('SELECT title,version FROM rooms WHERE id=?',room).first()
+    if(!left)return denied()
+    return reply({title:left.title,version:ver(left.version),admin:true,boss:true,founder:'',players:[],games:[],suggestions:[],poll:true,since:firstDay(env),voids:[],...extra})
+  }
+  const isMine=x=>!boss&&!x.boss&&!!x.mine, by=x=>x.boss?'admin':x.name
   const players=new Map(), blank=()=>Object.fromEntries(own.map(g=>[g.game,{score:'',grid:'',played:false}]))
   for(const row of results){
-    if(!players.has(row.id))players.set(row.id,{name:row.name,me:!!row.me,scores:units.map(()=>''),grids:units.map(()=>''),played:units.map(()=>false),extra:blank()})
+    if(!players.has(row.id))players.set(row.id,{name:row.name,me:!boss&&!!row.me,scores:units.map(()=>''),grids:units.map(()=>''),played:units.map(()=>false),extra:blank()})
     if(row.game===null)continue
     if(added(row.game)){
       const x=players.get(row.id).extra[row.game]
@@ -431,10 +487,10 @@ async function processRequest(data,env,ip){
     players.get(row.id).scores[row.game]=format(row.game,row.value)
     players.get(row.id).grids[row.game]=row.grid||''
   }
-  const {title,version,admin}=results[0]
-  return reply({title,version:ver(version),admin:!!admin,players:[...players.values()],games:own.map(g=>({id:g.game,title:g.title,url:g.url,lang:g.lang,topic:g.topic,lower:g.lower,rule:g.rule?JSON.parse(g.rule):null,by:g.name,mine:!!g.mine})),
-    suggestions:ideas.map(s=>({id:s.id,title:s.title,url:s.url||'',note:s.note||'',by:s.name,mine:!!s.mine})),poll:true,since:firstDay(env),
-    voids:removed.map(v=>({game:v.game,name:v.name,by:v.by,score:v.value===null?'':added(v.game)?written(v.value,v.outof):format(v.game,v.value)})),...extra})
+  const {title,version,admin,founder:started}=results[0]
+  return reply({title,version:ver(version),admin:boss||!!admin,founder:started,...(boss?{boss}:{}),players:[...players.values()],games:own.map(g=>({id:g.game,title:g.title,url:g.url,lang:g.lang,topic:g.topic,lower:g.lower,rule:g.rule?JSON.parse(g.rule):null,by:by(g),mine:isMine(g)})),
+    suggestions:ideas.map(s=>({id:s.id,title:s.title,url:s.url||'',note:s.note||'',by:by(s),mine:isMine(s)})),poll:true,since:firstDay(env),
+    voids:removed.map(v=>({game:v.game,name:v.name,by:v.by||'',kind:v.kind,score:v.value===null?'':added(v.game)?written(v.value,v.outof):format(v.game,v.value)})),...extra})
 }
 
 export default {
