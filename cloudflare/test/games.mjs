@@ -79,7 +79,7 @@ try{
   await x.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort())
   p.setDefaultTimeout(8000);p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept())
   await p.goto(base+'/manifest.webmanifest');await p.evaluate(([t,r,n])=>Object.assign(localStorage,{login:t,room:r,accountName:n,'clubs-v1':JSON.stringify([{room:r,title:'Deneme'}])}),[token,room,name])
-  await p.goto(base);await p.waitForSelector('#ideas:visible');return p
+  await p.goto(base);await p.waitForSelector('#tabs:visible');await p.waitForSelector('article.mini');return p
  }
  const p=await open(devices['iPhone 13'],a,'Ada'), shot=(p,n,o={fullPage:true})=>process.env.SHOTS&&p.screenshot({path:process.env.SHOTS+'/'+n+'.png',...o})
  assert.equal(await p.locator('article').count(),13);assert.equal(await p.locator('article.mini').count(),7);assert.equal(await p.locator('#rows img,#cards img').count(),0)
@@ -100,10 +100,13 @@ try{
  assert.deepEqual(await p.evaluate(()=>[['45 guesses'],['Mini 0:45'],['Skor: 1.250'],['412 puan'],['merhaba'],['a 1 b 2']].map(([t])=>cleanScore(6,parse(6,t)))),['+45','+45','1250','412','',''])
  // The text of a game lands on that game, with its rows, also when typed by hand.
  await p.evaluate(t=>review(t),texts[0][1]);await p.click('#accept');await p.waitForSelector('#modal',{state:'hidden'})
+ // Saving offers the table, where the friends' results are.
+ await p.click('#toast button:text-is("Tabloyu gör")');assert.equal(await p.isVisible('#cards'),false);assert.equal(await p.textContent('#title'),'Grup tablosu');assert.equal(await p.textContent('#toast'),'')
+ assert.equal(await p.evaluate(()=>new Set([...document.querySelectorAll('#tabs button')].map(b=>Math.round(b.offsetHeight))).size),1)
  await row(p,'Worldle').locator('td[data-player=Ada] span:text-is("4/6")').waitFor()
  await row(p,'Worldle').locator('button').click();assert.equal(await p.locator('.details .grid').first().textContent(),'🟩🟩🟩🟩⬛↗\uFE0F\n🟩🟩🟩🟩🟩🎉')
- await p.locator('article:has(h2:text-is("TimeGuessr")) button:last-child').click();await p.fill('#score','abc');await p.click('form button.dark');await p.waitForSelector('#error:has-text("4/6, X/6")')
- await p.fill('#score','38.123/50.000');await p.click('form button.dark');await p.waitForSelector('#modal',{state:'hidden'});await row(p,'TimeGuessr').locator('span:text-is("38.123")').waitFor();assert.match(await row(p,'TimeGuessr').innerText(),/50\.000 üzerinden/)
+ await p.click('#tabPlay');await p.locator('article:has(h2:text-is("TimeGuessr")) button:last-child').click();await p.fill('#score','abc');await p.click('form button.dark');await p.waitForSelector('#error:has-text("4/6, X/6")')
+ await p.fill('#score','38.123/50.000');await p.click('form button.dark');await p.waitForSelector('#modal',{state:'hidden'});await p.waitForTimeout(100);await shot(p,'39-kaydedildi',{});await p.click('#tabTable');assert.equal(await p.textContent('#toast'),'');await row(p,'TimeGuessr').locator('span:text-is("38.123")').waitFor();assert.match(await row(p,'TimeGuessr').innerText(),/50\.000 üzerinden/)
  const wa=new URL(await p.getAttribute('#whatsapp','href')).searchParams.get('text')
  assert(wa.includes('Minellion  —\nWorldle  4/6\n🟩🟩🟩🟩⬛↗\uFE0F\n')&&wa.includes('TimeGuessr  38.123/50.000')&&!wa.includes('Angle'))
  // Size It Up: the squares and the numbers of every row stand under each other.
@@ -116,21 +119,22 @@ try{
   return [g.querySelectorAll('em').length,new Set(l).size,new Set(at('em','right')).size]}))
  assert.deepEqual(xs,[[5,5,1],[5,5,1]])
  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await p.waitForTimeout(3700);await shot(p,'40-telefon-acik')
- await p.click('#unfold');assert.equal(await p.locator('.details').count(),0);await shot(p,'41-telefon')
- if(process.env.SHOTS)await p.locator('.scroll').screenshot({path:process.env.SHOTS+'/42-tablo.png'})
+ await p.click('#unfold');assert.equal(await p.locator('.details').count(),0);await shot(p,'41-telefon',{})
+ if(process.env.SHOTS){await p.click('#tabPlay');await p.waitForTimeout(200);await shot(p,'42-oyunlar')}
  // The section on the page.
+ await p.click('#tabPlay');await p.click('#suggestHere');await p.fill('#ideaTitle','Öteki Oyun');await p.click('form button.dark');await p.click('#toast button:text-is("Önerileri gör")');await p.locator('.idea:has-text("Öteki")').waitFor()
  const suggest=async(url,title='')=>{await p.click('#suggest');await p.fill('#ideaUrl',url);await p.fill('#ideaTitle',title);await p.click('form button.dark')}
  await suggest('');await p.waitForSelector('#error:has-text("linkini veya adını")');await p.click('#close')
  await suggest('','Hayalimdeki Oyun');await p.locator('.idea:has-text("Hayalimdeki")').waitFor()
  await p.locator('.idea:has-text("Hayalimdeki") button:text-is("Link ekle")').click();assert.equal(await p.inputValue('#ideaTitle'),'Hayalimdeki Oyun');await p.click('#close')
- await suggest('Şunu dene https://oyun31.example.com/');await p.waitForSelector('#toast:has-text("Oyun31 oyunlara eklendi")');assert.equal(await p.locator('article').count(),14)
- await p.locator('.idea:has-text("gazete.example.com") button:text-is("Yine de ekle")').click();await p.locator('article:has(h2:text-is("gazete.example.com"))').waitFor()
+ await suggest('Şunu dene https://oyun31.example.com/');await p.click('#toast:has-text("Oyun31 oyunlara eklendi") button');await p.waitForSelector('#cards:visible');await p.click('#tabIdeas');assert.equal(await p.locator('article').count(),14)
+ await p.locator('.idea:has-text("gazete.example.com") button:text-is("Yine de ekle")').click();await shot(p,'43-oneriler',{});await p.click('#tabPlay');await p.locator('article:has(h2:text-is("gazete.example.com"))').waitFor()
  await p.locator('article:has(h2:text-is("gazete.example.com")) button:last-child').click();await p.click('summary:text-is("Oyun ayarları")');await p.click('#drop');await p.waitForFunction(()=>document.querySelectorAll('article').length===14)
- await shot(p,'43-oneriler');await p.click('#tabStats');await p.waitForSelector('.board:has-text("Worldle")');assert.equal(await p.locator('.board:has-text("Oyun31")').count(),0);await shot(p,'44-istatistik')
+ await p.click('#tabStats');await p.waitForSelector('.board:has-text("Worldle")');assert.equal(await p.locator('.board:has-text("Oyun31")').count(),0);await shot(p,'44-istatistik')
  // Reopening in the app on an added game still finds it.
- const small=await open({...devices['iPhone SE']},c,'Can');await small.waitForSelector('#rows td');assert(await small.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await shot(small,'45-kucuk')
+ const small=await open({...devices['iPhone SE']},c,'Can');assert(await small.evaluate(()=>[...document.querySelectorAll('#tabs button')].every(b=>b.scrollWidth<=b.clientWidth)));await small.click('#tabTable');await small.waitForSelector('#rows td');assert(await small.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await shot(small,'45-kucuk')
  await small.evaluate(()=>sessionStorage.setItem('returnGame',JSON.stringify({i:games[6].id,day:today(),hash:location.hash})));await small.reload();await small.waitForSelector('#content h2:text-is("Worldle sonucu")')
- const d=await open({viewport:{width:1280,height:850}},b,'Bora');await d.waitForSelector('#rows td');await row(d,'Size It Up').locator('button').click();await shot(d,'46-masaustu')
+ const d=await open({viewport:{width:1280,height:850}},b,'Bora');await d.click('#tabTable');await d.waitForSelector('#rows td');await row(d,'Size It Up').locator('button').click();await shot(d,'46-masaustu')
  assert.deepEqual(errors,[])
  console.log('OK page: share texts, table, aligned rows, suggestions, settings, small phone')
 }finally{await browser.close();site.close()}

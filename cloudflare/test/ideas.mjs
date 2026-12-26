@@ -40,7 +40,7 @@ try{
   await x.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort())
   p.setDefaultTimeout(8000);p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept())
   await p.goto(base+'/manifest.webmanifest');await p.evaluate(([t,r,n])=>Object.assign(localStorage,{login:t,room:r,accountName:n,'clubs-v1':JSON.stringify([{room:r,title:'Deneme'}])}),[token,room,name])
-  await p.goto(base);await p.waitForSelector('#ideas:visible');return p
+  await p.goto(base);await p.click('#tabIdeas');await p.waitForSelector('#ideas:visible');return p
  }
  const p=await open(devices['iPhone 13'],b,'Bora')
  await p.waitForSelector('.idea:has-text("Ada önerdi")');assert.equal(await p.locator('.idea button').count(),0)
@@ -56,7 +56,7 @@ try{
  await p.waitForSelector('#error:not(:empty),#modal:not([open])',{state:'attached'});if(await p.isVisible('#modal'))throw Error(await p.textContent('#error'))
  await p.waitForFunction(()=>document.querySelectorAll('.idea').length===2)
  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
- if(process.env.SHOTS){await p.waitForTimeout(3700);await p.locator('#ideas').scrollIntoViewIfNeeded();await p.screenshot({path:process.env.SHOTS+'/30-oneri.png',fullPage:true});await p.click('#suggest');await p.waitForTimeout(150);await p.screenshot({path:process.env.SHOTS+'/31-oneri-kutu.png'});await p.click('#close')}
+ if(process.env.SHOTS){await p.waitForTimeout(3700);await p.screenshot({path:process.env.SHOTS+'/30-oneri.png',fullPage:true});await p.click('#suggest');await p.waitForTimeout(150);await p.screenshot({path:process.env.SHOTS+'/31-oneri-kutu.png'});await p.click('#close')}
  await p.click('#tabStats');assert.equal(await p.isVisible('#ideas'),false)
  // The owner may delete everyone's.
  const o=await open({viewport:{width:1280,height:850}},a,'Ada');await o.waitForSelector('.idea:has-text("Bora önerdi")');assert.equal(await o.locator('.idea button:text-is("Sil")').count(),2)

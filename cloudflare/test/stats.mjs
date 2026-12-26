@@ -73,11 +73,15 @@ try{
  await p.waitForFunction(()=>document.querySelector('.board[data-game="2"] .first').textContent.includes('Bora'),null,{timeout:15000})
  await p.goBack();await p.waitForSelector('#cards:visible');assert.equal(await p.isVisible('#stats'),false)
  await p.click('#tabStats');await p.waitForSelector('#boards:visible');await p.click('#tabPlay');await p.waitForSelector('#cards:visible');await shot(p,'3-oyunlar')
- // Reloading on the statistics page lands on the games and both tabs keep working at the first tap.
+ // A reload stays on the page, and the games are still one step back.
  await p.click('#tabStats');await p.waitForSelector('.board[data-game="3"]')
- await p.reload();await p.waitForSelector('#cards:visible')
- await p.click('#tabStats');await p.waitForSelector('.board[data-game="3"]')
- await p.click('#tabPlay');await p.waitForSelector('#cards:visible');assert.equal(await p.isVisible('#stats'),false)
+ await p.reload();await p.waitForSelector('.board[data-game="3"]');assert.equal(await p.isVisible('#cards'),false)
+ await p.click('#tabTable');await p.waitForSelector('#rows td');assert.equal(await p.isVisible('#stats'),false);await p.reload();await p.waitForSelector('#rows td')
+ await p.click('#tabIdeas');await p.waitForSelector('#ideas:visible');await p.goBack();await p.waitForSelector('#cards:visible')
+ for(const [tab,box] of [['Table','#table'],['Ideas','#ideas'],['Stats','#stats'],['Play','#play']]){
+  await p.click('#tab'+tab);await p.waitForSelector(box+':visible')
+  assert.deepEqual(await p.evaluate(()=>['play','table','ideas','stats'].filter(i=>!document.getElementById(i).hidden).map(i=>'#'+i)),[box]);assert.equal(await p.locator('#tabs [aria-pressed=true]').count(),1)
+ }
  const d=await open({viewport:{width:1280,height:850}});await d.click('#tabStats');await d.click('#all');await d.waitForSelector('.board[data-game="3"]');await shot(d,'4-masaustu')
  assert.deepEqual(errors,[])
  console.log('OK statistics page: tabs, back button, live update')

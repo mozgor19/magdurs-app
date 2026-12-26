@@ -22,29 +22,34 @@
 <button id="pasteLink">Davetle katıl</button>
 </section>
 <section id="club" hidden><button id="roomName"></button><span id="status" role="status"></span><button id="invite" hidden>Davet et ＋</button></section>
-<nav id="tabs" class="cloud" aria-label="Grup sayfaları" hidden><button id="tabPlay">Oyunlar</button><button id="tabStats">İstatistikler</button></nav>
-<div id="play">
+<nav id="tabs" class="cloud" aria-label="Grup sayfaları" hidden><button id="tabPlay">Oyunlar</button><button id="tabTable">Tablo</button><button id="tabStats">İstatistik</button><button id="tabIdeas">Öneriler<span id="ideaCount"></span></button></nav>
+<div id="dayBar">
 <section class="date"><button id="prev" aria-label="Önceki gün">‹</button><button id="day" aria-label="Bugüne dön"></button><button id="next" aria-label="Sonraki gün">›</button></section>
 <section class="heading"><h1 id="title">Günün oyunları</h1><a id="whatsapp" rel="noopener noreferrer" hidden>Skorumu WhatsApp’ta paylaş</a></section>
+</div>
+<div id="play">
 <div id="progress"></div>
 <section id="quickBar"><button id="quick" hidden>Sonucu yapıştır</button><span>Oyunlar otomatik okunmaz. Paylaşım metnini yapıştır veya elle gir.</span></section>
 <div id="cards"></div>
-<section class="heading"><h2>Grup tablosu</h2><button id="unfold">Kareler ▾</button><button id="refresh">↻ Yenile</button></section>
+<button id="suggestHere" hidden>＋ Oyun öner</button>
+</div>
+<div id="table">
+<section class="heading"><h2 id="tableTitle">Grup tablosu</h2><button id="unfold">Kareler ▾</button><button id="refresh">↻ Yenile</button></section>
 <div class="scroll"><table id="board"><thead><tr id="heads"></tr></thead><tbody id="rows"></tbody></table></div>
 <button id="share">Skorumu kopyala veya başka yerde paylaş</button> <button id="import">Sonuç içe aktar</button>
 <p id="hint"></p>
-<section id="ideas" hidden>
-<div class="heading"><h2>Oyun önerileri</h2><button id="suggest">＋ Oyun öner</button></div>
+</div>
+<div id="ideas" hidden>
+<div class="heading"><h1>Oyun önerileri</h1><button id="suggest">＋ Oyun öner</button></div>
 <div id="ideaList"></div>
-</section>
 </div>
 <div id="stats" hidden>
-<h1>İstatistikler</h1>
+<h1>İstatistik</h1>
 <div id="range"><button id="week">Bu hafta</button><button id="all">Genel</button></div>
 <p id="period"></p>
 <div id="boards"></div>
 </div>
-<details><summary>Telefona ekle ve oyna</summary>
+<details id="help"><summary>Telefona ekle ve oyna</summary>
 <p>iPhone’da Safari paylaşım menüsünden, Android’de tarayıcı menüsünden “Ana Ekrana Ekle”yi seç. Arkadaşının davetini kurduğun uygulamada aç veya Gruplar menüsüne yapıştır.</p>
 <p class="cloud" hidden>Ana ekrandaki Mağdurs’ta bir kez daha giriş yapman gerekir. Grupların hesabınla birlikte gelir.</p>
 <p>Oyunu bitirince kendi paylaşım metnini kopyala. Sonuç ekle düğmesine dokunup metni yapıştır ve skoru kontrol et. Ortak kayıtlar için bağlantı gerekir.</p></details>

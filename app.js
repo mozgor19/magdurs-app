@@ -57,7 +57,11 @@ function gamesIn(raw){
   const top=low.trim().split('\n')[0], first=all.filter(i=>word(games[i][0]).test(top))
   return first.length===1?first:all
 }
-const savedNote=()=>signedIn&&known().length>1?'Sonuç bütün gruplarına kaydedildi.':'Sonuç kaydedildi.'
+function saved(){
+  const text=signedIn&&known().length>1?'Sonuç bütün gruplarına kaydedildi.':'Sonuç kaydedildi.'
+  if(companion&&page!=='table')notice(text,'Tabloyu gör',()=>goPage('table'))
+  else notice(text)
+}
 // The same sites have extra puzzles that are not the daily one everybody plays.
 const extraPuzzle=text=>/\b(?:minellion|size it up)\s+unlimited\b|\bsize it up:/i.test(text)
 function unread(text){
@@ -130,7 +134,7 @@ function review(raw){
     const i=select.value
     if(i!==''&&candidates[i]&&await sync({game:games[i].id,score:candidates[i],grid:rows[i]})){
       $('modal').close()
-      notice(savedNote())
+      saved()
     }
   }
 }
@@ -170,17 +174,18 @@ const today=()=>dates.format(new Date())
 let since='2000-01-01'
 let current=today(),day=current,players=[],ideas=[],me,seq=0,timer,outcome,returning=null
 const label=()=>new Date(day+'T12:00Z').toLocaleDateString('tr-TR',{day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Istanbul'})
-function notice(message){
+function notice(message,label,action){
   $('toast').textContent=message
+  if(label)$('toast').append(Object.assign(document.createElement('button'),{textContent:label,onclick(){$('toast').textContent='';action()}}))
   clearTimeout(timer)
-  timer=setTimeout(()=>$('toast').textContent='',3500)
+  timer=setTimeout(()=>$('toast').textContent='',label?7000:3500)
 }
 function remember(){
   const list=known().filter(c=>c.room!==room)
   localStorage.setItem('clubs-v1',JSON.stringify([{room,title},...list]))
   localStorage.room=room
   invitation=''
-  history.replaceState(null,'','#'+room)
+  history.replaceState(history.state,'','#'+room)
 }
 async function accountCall(action,extra={}){
   const key=localStorage.login||uid()
@@ -405,21 +410,38 @@ function groups(){
 $('group').onclick=$('roomName').onclick=groups
 for(const e of document.querySelectorAll('p.cloud'))e.hidden=!companion
 
-// Statistics live on their own page inside the group. The phone's back button returns to the games.
-let statsOpen=false, stats=null, range='week'
-// A reload starts on the games, so the kept history entry must not claim otherwise.
-if(history.state?.stats)history.replaceState(null,'')
-function showStats(open){
-  statsOpen=open&&member
-  $('play').hidden=statsOpen
-  $('stats').hidden=!statsOpen
-  $('tabPlay').setAttribute('aria-pressed',!statsOpen)
-  $('tabStats').setAttribute('aria-pressed',statsOpen)
-  if(statsOpen)loadStats()
+// Games, table, statistics and suggestions are pages of their own. The phone's back button returns to the games.
+// The local Python server has neither statistics nor suggestions and keeps its one long page.
+const tabs={play:'tabPlay',table:'tabTable',stats:'tabStats',ideas:'tabIdeas'}
+let page=companion&&history.state?.page in tabs?history.state.page:'play', stats=null, range='week'
+function showPage(next){
+  next=next in tabs?next:'play'
+  // An offer to go somewhere is over once the page changes.
+  if(next!==page&&$('toast').querySelector('button'))$('toast').textContent=''
+  page=next
+  if(!companion){$('stats').hidden=$('ideas').hidden=true;return}
+  // Without a group there is nothing to show on the other pages. A reload waits for the group on its own page.
+  const seen=member||!ready?page:'play'
+  $('dayBar').hidden=seen==='stats'||seen==='ideas'
+  $('play').hidden=$('help').hidden=seen!=='play'
+  $('table').hidden=seen!=='table'
+  $('stats').hidden=seen!=='stats'
+  $('ideas').hidden=seen!=='ideas'
+  $('tableTitle').hidden=true
+  $('title').textContent=seen==='table'?'Grup tablosu':day===today()?'Günün oyunları':'Geçmiş sonuçlar'
+  for(const [name,tab] of Object.entries(tabs))$(tab).setAttribute('aria-pressed',name===seen)
+  if(seen==='stats'&&member)loadStats()
 }
-$('tabStats').onclick=()=>{if(!statsOpen){history.pushState({stats:true},'');showStats(true);scrollTo(0,0)}}
-$('tabPlay').onclick=()=>{if(statsOpen)history.back()}
-window.addEventListener('popstate',()=>showStats(!!history.state?.stats))
+function goPage(next){
+  if(next===page)return scrollTo(0,0)
+  // One step back is always the games, however many pages were visited in between.
+  if(next==='play'&&history.state?.page)return history.back()
+  if(next!=='play')history[page==='play'?'pushState':'replaceState']({page:next},'')
+  showPage(next)
+  scrollTo(0,0)
+}
+for(const [name,tab] of Object.entries(tabs))$(tab).onclick=()=>goPage(name)
+window.addEventListener('popstate',()=>showPage(history.state?.page))
 $('week').onclick=()=>{range='week';drawStats()}
 $('all').onclick=()=>{range='all';drawStats()}
 async function loadStats(){
@@ -509,7 +531,8 @@ function render(){
   $('welcome').hidden=member||!ready
   $('club').hidden=!member
   $('tabs').hidden=!companion||!member
-  if(statsOpen||!member)showStats(statsOpen)
+  showPage(page)
+  $('suggestHere').hidden=!companion||!member
   $('roomName').textContent=title
   $('invite').hidden=!admin
   $('intro').textContent=invitation?(companion?'Gruba davet edildin':'Gruba katıl'):route?'Bu grup özel':companion&&!signedIn?'Mağdurs’a giriş yap':'Kendi grubunu oluştur'
@@ -526,7 +549,7 @@ function render(){
 
   $('day').textContent=label()
   $('next').disabled=day>=today()
-  $('title').textContent=day===today()?'Günün oyunları':'Geçmiş sonuçlar'
+  if(!companion)$('title').textContent=day===today()?'Günün oyunları':'Geçmiş sonuçlar'
   $('profile').textContent=me?.name||(guest?'Giriş yap':signedIn?localStorage.accountName:'Başla')
   const count=me?.scores.filter(Boolean).length||0
   $('progress').innerHTML='<span>'+games.map((_,i)=>'<i class="'+(i<count?'done':'')+'"></i>').join('')+'</span>'+count+' / '+games.length+' sonuç kaydedildi'
@@ -650,9 +673,9 @@ function drawTable(local){
 }
 // Games suggested by the group. Names and links come from members, so they are only ever set as text.
 function drawIdeas(){
-  $('ideas').hidden=!companion||!member
+  $('ideaCount').textContent=ideas.length||''
   $('ideaList').replaceChildren()
-  if(!ideas.length)$('ideaList').append(Object.assign(document.createElement('p'),{textContent:'Bekleyen öneri yok. Linkini bıraktığın oyun otomatik olarak yukarıya eklenir.'}))
+  if(!ideas.length)$('ideaList').append(Object.assign(document.createElement('p'),{textContent:'Bekleyen öneri yok. Linkini bıraktığın oyun otomatik olarak Oyunlar sayfasına eklenir.'}))
   for(const idea of ideas){
     if(idea.url&&!/^https?:\/\//.test(idea.url))continue
     const row=document.createElement('div'), about=document.createElement('div'), open=document.createElement(idea.url?'a':'button')
@@ -670,7 +693,7 @@ function drawIdeas(){
       adopt.setAttribute('aria-label',idea.title+' oyununu gruba ekle')
       adopt.onclick=async()=>{
         adopt.disabled=true
-        if(await sync({action:'adopt',id:idea.id}))notice(outcome.added+' oyunlara eklendi.')
+        if(await sync({action:'adopt',id:idea.id}))notice(outcome.added+' oyunlara eklendi.','Oyunlara git',()=>goPage('play'))
         else adopt.disabled=false
       }
       row.append(adopt)
@@ -686,7 +709,7 @@ function drawIdeas(){
     $('ideaList').append(row)
   }
 }
-$('suggest').onclick=()=>suggestBox()
+$('suggest').onclick=$('suggestHere').onclick=()=>suggestBox()
 function suggestBox(name=''){
   openBox('Oyun öner','<form novalidate><p>Linkini verirsen oyun kontrol edilip hemen gruba eklenir. Sadece adını yazarsan öneri olarak bekler.</p><label>Oyunun linki<input id="ideaUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="none" maxlength="300" placeholder="https://…" autofocus></label><label>Oyunun adı (link varsa şart değil)<input id="ideaTitle" maxlength="40" autocomplete="off"></label><button class="dark">Gruba öner</button></form>')
   $('ideaTitle').value=name
@@ -705,7 +728,8 @@ function suggestBox(name=''){
     button.textContent=found?'Linke bakılıyor…':'Kaydediliyor…'
     if(await sync({action:'suggest',url:found,title})){
       $('modal').close()
-      notice(outcome?.added?outcome.added+' oyunlara eklendi 🎉':outcome?.note||'Öneri kaydedildi.')
+      if(!outcome?.added)notice(outcome?.note||'Öneri kaydedildi.',...page==='ideas'?[]:['Önerileri gör',()=>goPage('ideas')])
+      else notice(outcome.added+' oyunlara eklendi 🎉',...page==='play'?[]:['Oyunlara git',()=>goPage('play')])
     }else if(button.isConnected){
       button.disabled=false
       button.textContent='Gruba öner'
@@ -953,7 +977,8 @@ function edit(i,pending=''){
     const value=cleanScore(i,score)
     if(await sync({game:id,score:value,grid:value===gridScore?grid:''})){
       $('modal').close()
-      notice(score?savedNote():signedIn&&known().length>1?'Sonuç bütün gruplarından silindi.':'Sonuç silindi')
+      if(score)saved()
+      else notice(signedIn&&known().length>1?'Sonuç bütün gruplarından silindi.':'Sonuç silindi')
     }
   }
   $('content').querySelector('form').onsubmit=e=>{
