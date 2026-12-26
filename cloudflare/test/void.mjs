@@ -57,6 +57,16 @@ try{
  await p.fill('#score','70');await p.click('form button.dark');await p.click('#sure');await p.waitForSelector('#modal',{state:'hidden'});await p.click('#tabTable')
  await row(p,'Krillion').locator('button').click();await p.waitForSelector('.details');assert.equal(await p.locator('.details button').count(),0);assert.match(await row(p,'Krillion').locator('td.self').innerText(),/700\s+yeniden girdi/)
  const v=await open(devices['iPhone 13'],c,'Can');await v.click('#tabTable');await v.waitForSelector('#voids:has-text("Bora, Krillion skorunu yönetici Ada sildi")');assert(!(await v.textContent('#table')).includes('7000'))
+ // Yesterday can be looked at, not filled in: not by the page, not by a text, not past the page.
+ await p.click('#tabPlay');await p.click('#prev');await p.waitForFunction(()=>day!==today()&&me);const yesterday=await p.evaluate(()=>day)
+ assert.equal(await p.locator('article button:last-child:disabled:text-is("Girilmedi")').count(),6);assert.equal(await p.isVisible('#quick'),false);assert.match(await p.textContent('#quickBar'),/Geçmiş günlere/)
+ for(const f of ["edit(0)","review('Wordle Türkçe 1 4/6')"]){await p.evaluate(f);await p.waitForSelector('#toast:has-text("yalnızca bugüne")');assert.equal(await p.isVisible('#modal'),false)}
+ if(process.env.SHOTS){await p.waitForTimeout(3700);await p.screenshot({path:process.env.SHOTS+'/80-dun.png'})}
+ for(const score of ['4/6',''])assert.match(await post(b,'save',{day:yesterday,game:1,score},409),/yalnızca bugüne/)
+ assert.equal(of(await post(b,'read',{day:yesterday}),'Bora',1),'');await post(z,'save',{day:yesterday,game:1,score:'4/6'},403)
+ assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll('.leader')].map(x=>x.textContent)),Array(6).fill('👑 Lider: —'))
+ await p.click('#next');await p.waitForFunction(()=>day===today()&&me);assert.match(await p.locator('.leader').nth(1).textContent(),/🔒/);await p.locator('article button:last-child').nth(1).click();await p.waitForSelector('#score');await p.click('#close')
  assert.deepEqual(errors,[])
+ console.log('OK past days: look only, on the page and on the server')
  console.log('OK page: remove, trace, told, entered again, no value for who has not played')
 }finally{await browser.close()}

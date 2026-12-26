@@ -6,11 +6,11 @@ const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const temp=fs.mkdtempSync(path.resolve('web-test-'))
 const db=path.join(temp,'test.db')
-async function start(port=0){
+async function start(port=0,open='1'){
  const child=spawn('python3',['-u','-c',`import server
 s=server.ThreadingHTTPServer(('127.0.0.1',${port}),server.Handler)
 print(s.server_port)
-s.serve_forever()`],{env:{...process.env,DB:db},stdio:['ignore','pipe','inherit']})
+s.serve_forever()`],{env:{...process.env,DB:db,OPEN_DAYS:open},stdio:['ignore','pipe','inherit']})
  const [out]=await once(child.stdout,'data')
  return {child,port:Number(out)}
 }
@@ -109,8 +109,12 @@ async function run(){
  await a.waitForSelector('#progress:has-text("0 / 4")')
  await a.click('#prev')
  await a.waitForSelector('tbody span:text-is("600")')
+ assert.equal(await a.isVisible('#quick'),false);assert.equal(await a.locator('article button:last-child:disabled').count(),await a.evaluate(()=>me.scores.filter(x=>!x).length))
  await stop(server)
- server=await start(server.port)
+ server=await start(server.port,'')
+ const [closed,why]=await api(c,{action:'save',game:1,score:'5/6'});assert.equal(closed,409);assert.match(why,/yalnızca bugüne/)
+ // Without the tests' permission that day is over, so both see everything of it.
+ for(const q of [a,c]){const [,d]=await api(q,{});assert.deepEqual(d.players.map(x=>x.scores.filter(Boolean).length>0),[true,true])}
  await c.reload()
  await c.waitForSelector('tbody span:text-is("500")')
  await c.click('#group');await c.click('#newClub')

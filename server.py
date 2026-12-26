@@ -58,7 +58,7 @@ def label(value):
 
 
 class Final(Exception):
-    """A saved result opens the friends' results, so it cannot change any more."""
+    """A saved result opens the friends' results, so it cannot change any more. Neither can a past day."""
 
 
 def digest(code):
@@ -119,6 +119,9 @@ def transact(db, data, room, token, day, action):
                    DO UPDATE SET name=excluded.name""", (room,token,name))
         members[token] = name
     elif action == "save":
+        # Only today takes results. The tests with a fixed calendar open the other days.
+        if day != datetime.now(IST).date().isoformat() and not os.environ.get("OPEN_DAYS"):
+            raise Final("Skor yalnızca bugüne girilebilir. Geçmiş günler kapalı.")
         game, value = data["game"], data["score"]
         if type(game) is not int or game not in range(4) or not isinstance(value,str):
             raise ValueError
@@ -128,7 +131,7 @@ def transact(db, data, room, token, day, action):
         held = db.execute("SELECT score FROM scores WHERE room=? AND token=? AND day=? AND game=?",
                           (room,token,day,game)).fetchone()
         if held and safe_score(game,held[0]) != score:
-            raise Final
+            raise Final("Bu oyunun skorunu zaten girdin. Kaydedilen skor değiştirilemez.")
         if score and not held:
             db.execute("INSERT INTO scores VALUES(?,?,?,?,?)", (room,token,day,game,score))
     elif action != "read":
@@ -139,8 +142,10 @@ def transact(db, data, room, token, day, action):
         if key in players:
             players[key]["scores"][game] = safe_score(game,value)
     own = players[token]["scores"]
+    # A past day takes no results any more, so everybody may see it.
+    past = day < datetime.now(IST).date().isoformat() and not os.environ.get("OPEN_DAYS")
     for player in players.values():
-        if not player["me"]:
+        if not player["me"] and not past:
             player["scores"] = [value if own[i] else "" for i,value in enumerate(player["scores"])]
     return dict(response,title=title,admin=admin,players=list(players.values()))
 
@@ -202,8 +207,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(handle(json.loads(self.rfile.read(size))))
         except PermissionError:
             self.reply("Üyelik gerekli. Tek kullanımlık davet bağlantısını kontrol et.",403)
-        except Final:
-            self.reply("Bu oyunun skorunu zaten girdin. Kaydedilen skor değiştirilemez.",409)
+        except Final as error:
+            self.reply(str(error),409)
         except sqlite3.IntegrityError:
             self.reply("Bu ad kullanılıyor. Başka bir ad seç.",409)
         except sqlite3.Error:

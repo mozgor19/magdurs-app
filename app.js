@@ -99,7 +99,9 @@ function gridIn(i,text,score){
   return score&&rows.length===(i<2?Number(score[0])||6:i===4?5:1)?rows.join('\n'):''
 }
 const finalNote='Kaydettikten sonra değiştiremez ve silemezsin. Arkadaşlarının skorları açılır.'
+const pastNote='Geçmiş günlere skor girilemez. Skor yalnızca bugüne eklenir.'
 function review(raw){
+  if(day!==today()&&!raw.trim().startsWith('Mağdurs •'))return notice(pastNote)
   const text=raw.trim()
   if(!text||text.length>4096){
     pasteBox(unread(text))
@@ -573,7 +575,8 @@ function leaders(i,everyone){
   return everyone.filter((p,n)=>ranks[n]===best).map(p=>p.name)
 }
 function render(){
-  $('quick').hidden=!me
+  $('quick').hidden=!me||day!==today()
+  $('quick').nextElementSibling.textContent=day===today()?'Oyunlar otomatik okunmaz. Paylaşım metnini yapıştır veya elle gir.':pastNote
   $('welcome').hidden=member||!ready
   $('club').hidden=!member
   $('tabs').hidden=!companion||!member
@@ -608,14 +611,14 @@ function render(){
     const target=standalone?'':' target="_blank"'
     const open=framed.includes(i)?'<button class="dark">Oyna</button>':'<a'+target+' rel="noopener noreferrer">Oyna ↗</a>'
     if(i>=builtin)card.style.background=['#ffe298','#b8dffa','#dbccff','#ffcbc0','#d6e3a5','#bce8cd'][i%6]
-    card.innerHTML=art(i)+'<small></small><h2></h2><b></b><p class="leader"></p><div>'+(day===today()?open:'')+'<button>'+(score?'Sonucum':'＋ Sonuç ekle')+'</button></div>'
+    card.innerHTML=art(i)+'<small></small><h2></h2><b></b><p class="leader"></p><div>'+(day===today()?open:'')+(day===today()||score?'<button>'+(score?'Sonucum':'＋ Sonuç ekle')+'</button>':'<button disabled>Girilmedi</button>')+'</div>'
     card.querySelector('small').textContent=lang
     card.querySelector('h2').textContent=card.querySelector('h2').title=name
     card.classList.toggle('long',[...name].length>11)
     card.querySelector('b').textContent=score?nice(i,score):''
     // Without your own score the leader would give the others' results away.
-    const names=score?leaders(i,[...players,...local]):[]
-    card.querySelector('.leader').textContent=!member?'':!score?'👑 Lider: 🔒':names.length?'👑 Lider: '+names.join(', '):'👑 Lider: —'
+    const names=hidden(i)?[]:leaders(i,[...players,...local])
+    card.querySelector('.leader').textContent=!member?'':hidden(i)?'👑 Lider: 🔒':names.length?'👑 Lider: '+names.join(', '):'👑 Lider: —'
     card.querySelector('.leader').title=names.join(', ')
     if(day===today()){
       if(framed.includes(i)) card.querySelector('button').onclick=()=>play(i)
@@ -638,12 +641,14 @@ function render(){
   // Not wa.me: its redirect turns every emoji into U+FFFD.
   if(me)$('whatsapp').href='https://api.whatsapp.com/send?text='+encodeURIComponent(ownMessage())
   if(!(navigator.standalone===true||matchMedia('(display-mode: standalone)').matches))$('whatsapp').target='_blank'
-  $('hint').textContent='🔒 Kendi sonucunu girince arkadaşlarının skoru açılır. Kareleri görmek için oyunun adına dokun. Sarı olan günün lideri.'+(companion&&admin?' Yanlış girilmiş bir skoru da orada silebilirsin.':'')
+  $('hint').textContent=(day===today()?'🔒 Kendi sonucunu girince arkadaşlarının skoru açılır. ':'Geçmiş günlerin skorları herkese açık. ')+'Kareleri görmek için oyunun adına dokun. Sarı olan günün lideri.'+(companion&&admin?' Yanlış girilmiş bir skoru da orada silebilirsin.':'')
 }
 // One row per game and one column per player, so new games only make the table longer. A tap on a game opens its emoji rows.
 const opened=new Set()
 const removed=(i,p)=>voids.some(x=>x.game===games[i].id&&x.name===p.name)
 let allOpen=localStorage.tableOpen==='1'
+// Today the others' results wait for your own. Past days are open, unless the server still holds them back.
+const hidden=i=>!me?.scores[i]&&(day===today()||players.some(p=>!p.me&&p.played?.[i]&&!p.scores[i]))
 function drawTable(local){
   const list=[...(players.length?players:[{name:'Sen',me:true,scores:[]}]),...local]
   const make=(tag,cls,text)=>Object.assign(document.createElement(tag),{className:cls||'',textContent:text??''})
@@ -658,8 +663,8 @@ function drawTable(local){
   }))
   $('rows').replaceChildren()
   games.forEach(([name],i)=>{
-    const locked=p=>!p.me&&!me?.scores[i]
-    const best=me?.scores[i]?leaders(i,list):[]
+    const locked=p=>!p.me&&hidden(i)
+    const best=hidden(i)?[]:leaders(i,list)
     const row=$('rows').insertRow(), head=make('th'), button=make('button','',name), open=allOpen?list.some(p=>p.grids?.[i]&&!locked(p)):opened.has(games[i].id)
     row.dataset.game=name
     head.scope='row'
@@ -712,13 +717,13 @@ function drawTable(local){
         const button=make('button','','Skoru sil')
         button.setAttribute('aria-label',p.name+', '+name+' skorunu sil')
         button.onclick=async()=>{
-          if(confirm(p.name+' • '+name+' • '+nice(i,v)+'\n\nBu skor silinsin mi? Sildiğin tabloda herkese görünür. '+(p.me?'Sonra':'Arkadaşın')+' doğrusunu yeniden girebilir'+(p.me?'sin.':'.'))&&await sync({action:'void',target:p.name,game:games[i].id}))notice('Skor silindi.')
+          if(confirm(p.name+' • '+name+' • '+nice(i,v)+'\n\nBu skor silinsin mi? Sildiğin tabloda herkese görünür. '+(day!==today()?'Geçmiş güne yeniden skor girilemez, yeri boş kalır.':(p.me?'Sonra':'Arkadaşın')+' doğrusunu yeniden girebilir'+(p.me?'sin.':'.')))&&await sync({action:'void',target:p.name,game:games[i].id}))notice('Skor silindi.')
         }
         one.append(button)
       }
       box.append(one)
     }
-    if(!me?.scores[i])box.append(make('p','','Arkadaşlarının skorunu görmek için önce kendi sonucunu gir.'))
+    if(hidden(i))box.append(make('p','','Arkadaşlarının skorunu görmek için önce kendi sonucunu gir.'))
   })
   // What the owner removed, for everyone to see.
   $('voids').replaceChildren(...voids.flatMap(x=>{
@@ -1118,6 +1123,7 @@ function sure(i,score,grid){
 }
 function edit(i,pending='',rows=''){
   if(me?.scores[i])return ownResult(i)
+  if(day!==today()){$('modal').close();return notice(pastNote)}
   const custom=i>=builtin
   // Nadidle only shares straight to WhatsApp, there is no text to copy.
   const depthOnly=i===3

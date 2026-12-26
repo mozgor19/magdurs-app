@@ -274,6 +274,8 @@ async function processRequest(data,env,ip){
     return ok?reply({rotated:true}):denied()
   }else if(action==='save'){
     const {game,score}=data
+    // Only the day that is running in Istanbul takes results. The tests with a fixed calendar open the others.
+    if(day!==istanbulDay()&&!env.OPEN_DAYS)return await q(actor,...auth).first()?reply('Skor yalnızca bugüne girilebilir. Geçmiş günler kapalı.',409):denied()
     requireInput(added(game)||Number.isInteger(game)&&game>=0&&game<units.length)
     if(added(game)&&!await q(`SELECT 1 FROM room_games WHERE room=? AND game=? AND EXISTS (${actor})`,room,game,...auth).first())
       return await q(actor,...auth).first()?reply('Bu oyun artık grupta yok. Sayfayı yenile.',409):denied()
@@ -391,10 +393,12 @@ async function processRequest(data,env,ip){
     if(data.wait===ver(meta.version))return reply({unchanged:true,version:data.wait,poll:true})
   }
   // One consistent snapshot. For a game the reader has not entered, others show only that they played.
+  // Today a friend's result shows after your own. A past day takes no results any more, so there is nothing left to give away.
+  const shown=day<istanbulDay()&&!env.OPEN_DAYS?'1':'own.game IS NOT NULL'
   const [{results},{results:ideas},{results:own},{results:removed}]=await env.DB.batch([q(`SELECT r.title,r.version,r.owner=a.id AS admin,m.id,m.name,
       m.id=a.id AS me,s.game,
-      CASE WHEN own.game IS NOT NULL THEN s.value END AS value,CASE WHEN own.game IS NOT NULL THEN s.grid END AS grid,
-      CASE WHEN own.game IS NOT NULL THEN s.outof END AS outof
+      CASE WHEN ${shown} THEN s.value END AS value,CASE WHEN ${shown} THEN s.grid END AS grid,
+      CASE WHEN ${shown} THEN s.outof END AS outof
     FROM members a JOIN rooms r ON r.id=a.room
     JOIN members m ON m.room=a.room AND m.revoked=0
     LEFT JOIN scores s ON s.room=m.room AND s.member=m.id AND s.day=?
@@ -406,7 +410,7 @@ async function processRequest(data,env,ip){
     q(`SELECT r.game,r.title,r.lower,r.rule,g.url,g.lang,g.topic,m.name,r.member=(${actor}) AS mine FROM room_games r JOIN games g ON g.id=r.game
       JOIN members m ON m.room=r.room AND m.id=r.member WHERE r.room=? ORDER BY r.created,r.rowid`,...auth,room),
     // The removed value follows the same lock as the results.
-    q(`SELECT v.game,m.name,o.name AS by,CASE WHEN v.member=a.id OR own.game IS NOT NULL THEN v.value END AS value,v.outof
+    q(`SELECT v.game,m.name,o.name AS by,CASE WHEN v.member=a.id OR ${shown} THEN v.value END AS value,v.outof
       FROM members a JOIN voids v ON v.room=a.room AND v.day=?
       JOIN members m ON m.room=v.room AND m.id=v.member AND m.revoked=0 JOIN members o ON o.room=v.room AND o.id=v.owner
       LEFT JOIN scores own ON own.room=a.room AND own.member=a.id AND own.day=v.day AND own.game=v.game

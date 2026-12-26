@@ -182,7 +182,7 @@ const b=await chromium.launch()
  // Ada 4/6, 500 m and 350 m against Bora 3/6, 2600 m and 4400 m. Wordle EN is not played by Ada.
  // Typing and pasting, on a phone of its own with many empty days: a saved day is left for the one before.
  const e=await device(false,'2026-01-20');await e.goto(base);await enroll(e,'Ece');await e.context().grantPermissions(['clipboard-read','clipboard-write'])
- const fresh=async()=>{const was=await e.textContent('#day');await e.click('#prev');await e.waitForFunction(w=>document.getElementById('day').textContent!==w&&me&&!me.scores.some(Boolean),was)}
+ const fresh=async()=>{const was=await e.textContent('#day');await e.clock.fastForward(86400000);await e.waitForFunction(w=>document.getElementById('day').textContent!==w&&me&&!me.scores.some(Boolean),was)}
  // Krillion's real share text, in either box and in the quick paste, plus plain points.
  await e.locator('article button:last-child').nth(2).click()
  for(const box of ['#paste','#score']){
