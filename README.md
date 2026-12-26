@@ -4,7 +4,7 @@ Arkadaş grubunun günlük oyun tablosu: Wordle TR, Wordle EN, Krillion, Nadidle
 
 Gruba yeni oyun eklemek için Oyun öner kısmına linkini bırak. Sayfada gerçekten oyun varsa kendiliğinden eklenir, tabloya ve istatistiklere girer. Yalnız adı yazılan oyunlar öneri olarak bekler.
 
-Grup dört sayfadır: Oyunlar, Tablo, İstatistik ve Öneriler.
+Grup dört sayfadır: Oyunlar, Tablo, İstatistik ve Öneriler. İstatistik sayfasındaki Advanced düğmesi Mağdurs İstatistik Laboratuvarı'nı açar: katılıma göre düzeltilmiş birincilikler, Bayesçi beceri modeli, Bradley ve Terry, Elo, permütasyon testi ve daha fazlası (`lab-math.js`). Her kartın i düğmesi yöntemi açıklar.
 
 Yayındaki sürüm [cloudflare](cloudflare/README.md) klasöründeki Worker ile çalışır: kullanıcı adı ve şifreyle giriş, davetle katılınan gruplar, WhatsApp paylaşımı. Arayüz kökteki index.html, app.js ve style.css dosyalarıdır.
 

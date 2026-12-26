@@ -78,7 +78,8 @@ try{
  // Deleting asks for the group's name. A deleted account can no longer sign in, its group stays for the admin.
  await p.click('#profile');await p.waitForSelector('#allGroups>div');p.answer='yanlış';await p.click('button[aria-label="Yeni ad: Sil"]');await p.waitForTimeout(300);assert.equal((await post(k,'overview')).groups.length,2)
  await p.click('button[aria-label="Can: Sil"]');await p.waitForFunction(()=>document.querySelectorAll('#allUsers>div').length===2);await post(c,'account',{},401)
- p.answer='Yeni ad';await p.click('button[aria-label="Yeni ad: Sil"]');await p.waitForFunction(()=>!localStorage.room||document.querySelectorAll('#allGroups>div').length===1);await p.waitForTimeout(500)
+ // If it was the open one, the page goes straight on to the next group.
+ const was=await p.evaluate(()=>localStorage.room);p.answer='Yeni ad';await p.click('button[aria-label="Yeni ad: Sil"]');await p.waitForFunction(r=>localStorage.room!==r||document.querySelectorAll('#allGroups>div').length===1,was);await p.waitForTimeout(500)
  assert.deepEqual((await post(k,'overview')).groups.map(g=>g.title),['İki']);await post(a,'read',{},403)
  await post(k,'deleteaccount',{name:'Admin'},404);await post(k,'deleteaccount',{name:'Bora'});r=await boss('read',{room:two});assert.deepEqual([r.boss,r.players],[true,[]])
  assert.deepEqual(errors,[])

@@ -151,8 +151,8 @@ article .leader:empty{display:none}
 #toast button{margin:-6px -10px -6px 12px;padding:8px 12px;color:var(--ink);white-space:nowrap}
 #toast:has(button){display:flex;align-items:center;width:max-content}
 #table{margin-bottom:26px}
-#tabs button,#range button{flex:1;padding:11px 8px;font-size:14px}
-#tabs [aria-pressed=true],#range [aria-pressed=true]{background:var(--ink);color:white}
+#tabs button,#range button,#mode button{flex:1;padding:11px 8px;font-size:14px}
+#tabs [aria-pressed=true],#range [aria-pressed=true],#mode [aria-pressed=true]{background:var(--ink);color:white}
 #range{display:flex;gap:8px;margin:14px 0 10px;max-width:420px}
 #boards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:14px 0 30px}
 .board{border:var(--line);border-radius:18px;padding:16px;background:#fff1cf;min-width:0}
@@ -240,3 +240,7 @@ html:has(#modal[open]){overflow:hidden}
 .manage small{color:#64645d}
 #content .manage button{margin:0;padding:8px 11px;font-size:13px}
 #content h3{margin:20px 0 4px}
+#mode{display:flex;max-width:420px;margin:14px 0 0;padding:4px;border:var(--line);border-radius:15px;background:#fffefa}
+#mode button{border:0;background:none;box-shadow:none;transform:none}
+#mode #advanced[aria-pressed=true]{background:#10233f;color:#f2c14e}
+#boards[hidden],#lab[hidden]{display:none}

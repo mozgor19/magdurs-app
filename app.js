@@ -449,7 +449,7 @@ for(const e of document.querySelectorAll('p.cloud'))e.hidden=!companion
 // Games, table, statistics and suggestions are pages of their own. The phone's back button returns to the games.
 // The local Python server has neither statistics nor suggestions and keeps its one long page.
 const tabs={play:'tabPlay',table:'tabTable',stats:'tabStats',ideas:'tabIdeas'}
-let page=companion&&history.state?.page in tabs?history.state.page:'play', stats=null, range='week'
+let page=companion&&history.state?.page in tabs?history.state.page:'play', stats=null, advanced=sessionStorage.statsMode==='advanced', range=advanced?'all':'week', lab=null, labOf=''
 function showPage(next){
   next=next in tabs?next:'play'
   // An offer to go somewhere is over once the page changes.
@@ -480,6 +480,33 @@ for(const [name,tab] of Object.entries(tabs))$(tab).onclick=()=>goPage(name)
 window.addEventListener('popstate',()=>showPage(history.state?.page))
 $('week').onclick=()=>{range='week';drawStats()}
 $('all').onclick=()=>{range='all';drawStats()}
+for(const [id,on] of [['basic',false],['advanced',true]])$(id).onclick=()=>{
+  if(advanced===on)return
+  advanced=on
+  sessionStorage.statsMode=on?'advanced':'basic'
+  if(on)range='all'
+  drawStats()
+}
+// The laboratory lives in files of its own, which only its visitors load.
+async function drawLab(){
+  const wanted=room+' '+version+' '+range
+  if(labOf===wanted)return
+  labOf=wanted
+  try{
+    if(!document.querySelector('link[href="/lab.css"]'))await new Promise((ok,no)=>document.head.append(Object.assign(document.createElement('link'),{rel:'stylesheet',href:'/lab.css',onload:ok,onerror:no})))
+    lab||=await import('/lab.js')
+    const res=await fetch('/api',{method:'POST',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json'},body:JSON.stringify({room,token,day:today(),action:'lab',...asAdmin()})})
+    const data=await res.json()
+    if(!res.ok)throw Error(data)
+    if(labOf!==wanted||!advanced)return
+    const from=range==='week'&&stats?.from?Math.round((Date.parse(stats.from)-Date.parse(data.since))/86400000):0
+    await lab.show($('lab'),{...data,from,week:range==='week',names:new Map(games.map(g=>[g.id,g[0]])),openBox})
+  }catch(e){
+    if(labOf!==wanted)return
+    labOf=''
+    if(!$('lab').childElementCount)$('lab').textContent='Laboratuvar açılamadı. Yenilemek için sekmeye tekrar gir.'
+  }
+}
 async function loadStats(){
   drawStats()
   try{
@@ -500,6 +527,11 @@ function ranking(rows,lowerIsBetter){
 function drawStats(){
   $('week').setAttribute('aria-pressed',range==='week')
   $('all').setAttribute('aria-pressed',range==='all')
+  $('basic').setAttribute('aria-pressed',!advanced)
+  $('advanced').setAttribute('aria-pressed',advanced)
+  $('lab').hidden=!advanced
+  $('boards').hidden=advanced
+  if(advanced&&stats)drawLab()
   $('boards').replaceChildren()
   if(!stats){$('period').textContent='Yükleniyor…';return}
   const nice=d=>new Date(d+'T12:00Z').toLocaleDateString('tr-TR',{day:'numeric',month:'long',timeZone:'Europe/Istanbul'})

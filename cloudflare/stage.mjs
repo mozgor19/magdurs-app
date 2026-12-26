@@ -1,5 +1,5 @@
 import {readFile,writeFile,mkdir,readdir} from 'node:fs/promises'
-const files=['index.html','app.js','style.css','sw.js','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png']
+const files=['index.html','app.js','style.css','lab.js','lab-math.js','lab-info.js','lab.css','sw.js','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png']
 await mkdir('public',{recursive:true})
 for(const name of await readdir('public'))if(![...files,'_headers'].includes(name))throw Error('Unexpected public file: '+name)
 for(const name of files){

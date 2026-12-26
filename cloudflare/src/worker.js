@@ -243,7 +243,7 @@ async function processRequest(data,env,ip){
   const auth=[room,session,await sign('login:'+token)]
   // The admin stands in for the group's founder in every query, without any lock, but never plays: see the list below.
   const boss=data.boss===true&&!!await q('SELECT 1 FROM live_logins l JOIN accounts a ON a.id=l.account JOIN admins d ON d.slug=a.slug WHERE l.hash=?',auth[2]).first(), any=boss?'1':'0'
-  if(boss&&!['read','stats','invite','cancel','remove','void','set','group','tune','drop','suggest','adopt','unsuggest'].includes(action))return reply('Admin hesabı oyuncu değildir, yalnızca yönetir.',403)
+  if(boss&&!['read','stats','lab','invite','cancel','remove','void','set','group','tune','drop','suggest','adopt','unsuggest'].includes(action))return reply('Admin hesabı oyuncu değildir, yalnızca yönetir.',403)
   // session: members from before accounts. The third value finds the signed in account.
   const actor=boss?"SELECT owner AS id FROM rooms WHERE id=? AND ?<>'' AND ?<>''":'SELECT id FROM members WHERE room=? AND revoked=0 AND (session=? OR account=(SELECT account FROM live_logins WHERE hash=?))'
   const founder='SELECT owner FROM rooms WHERE id=?'
@@ -256,6 +256,25 @@ async function processRequest(data,env,ip){
     SELECT ?,?,s.day,s.game,s.value,s.grid,s.outof FROM scores s JOIN members m ON m.room=s.room AND m.id=s.member
     WHERE m.account=? AND s.day=? ORDER BY m.room=? DESC,m.revoked,m.rowid DESC`,room,id,account,day,room)
   let extra={}
+  if(action==='lab'){
+    // Single results for the Advanced page, under the same lock: today's only where the reader has played.
+    const me=await q(actor,...auth).first('id')
+    if(!me)return denied()
+    const today=istanbulDay(), start=firstDay(env)
+    const [members,games,scores]=await env.DB.batch([
+      q('SELECT id,name FROM members WHERE room=? AND revoked=0 ORDER BY slug',room),
+      q('SELECT game,lower FROM room_games WHERE room=?',room),
+      q(`SELECT s.member,s.game,CAST(julianday(s.day)-julianday(?) AS INTEGER) AS day,s.value,s.outof FROM scores s
+        JOIN members m ON m.room=s.room AND m.id=s.member AND m.revoked=0 LEFT JOIN room_games g ON g.room=s.room AND g.game=s.game
+        WHERE s.room=? AND (s.game<100 OR g.game IS NOT NULL) AND s.day BETWEEN ? AND ? AND (s.day<? OR EXISTS
+          (SELECT 1 FROM scores own WHERE own.room=s.room AND own.member=? AND own.day=s.day AND own.game=s.game) OR ${any})
+        ORDER BY s.day DESC LIMIT 20000`,start,room,start,today,today,me)
+    ])
+    const at=new Map(members.results.map((m,i)=>[m.id,i]))
+    return reply({since:start,today,players:members.results.map(m=>({name:m.name,me:!boss&&m.id===me})),
+      games:[...units.map((_,id)=>({id,lower:id<2?1:0})),...games.results.map(g=>({id:g.game,lower:g.lower}))],
+      rows:scores.results.map(s=>[at.get(s.member),s.game,s.day,s.value,s.outof])})
+  }
   if(action==='stats'){
     const me=await q(actor,...auth).first('id')
     if(!me)return denied()

@@ -28,6 +28,10 @@ one(){
  return $rc
 }
 port=8801; bad=0
-for t in ${@:-smoke poll scenario login shared stats ideas games void paste past admin security}; do one $t $port & pids+=($!); port=$((port+1)); done
+for t in ${@:-smoke poll scenario login shared stats ideas games void paste past admin security lab}; do
+ # At most eight at once: more of them slow each other down until time limits inside the Worker are met.
+ while [ "$(jobs -rp | wc -l)" -ge 8 ]; do sleep .2; done
+ one $t $port & pids+=($!); port=$((port+1))
+done
 for p in "${pids[@]}"; do wait $p || bad=1; done
 rm -rf "$work"; exit $bad
